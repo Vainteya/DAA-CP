@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Compress your own files with Huffman, LZW and LZ77 and compare what each one actually achieves."
+    />
+    <title>Compression Lab</title>
+    <script>
+      // Applied before first paint so a chosen theme does not flash the other one.
+      try {
+        const saved = localStorage.getItem('compression-lab-theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch {
+        // Private browsing can make localStorage throw; the OS setting then wins.
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

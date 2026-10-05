@@ -1,0 +1,30 @@
+{
+  "name": "lossless-compression-lab",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Measures Huffman, LZW and LZ77 on real files and compares what they actually do",
+  "license": "MIT",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "postinstall": "node scripts/build-engine.mjs --optional",
+    "build:engine": "node scripts/build-engine.mjs",
+    "dev": "concurrently --names api,web --prefix-colors cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm run dev --workspace @compression-lab/server",
+    "dev:web": "npm run dev --workspace @compression-lab/web",
+    "build": "npm run build:engine && npm run build --workspace @compression-lab/server && npm run build --workspace @compression-lab/web",
+    "start": "npm run start --workspace @compression-lab/server",
+    "typecheck": "npm run typecheck --workspace @compression-lab/server && npm run typecheck --workspace @compression-lab/web",
+    "test": "npm run test:engine && npm run test:api",
+    "test:engine": "npm run build:engine && node scripts/run-engine-selftest.mjs",
+    "test:api": "npm run build --workspace @compression-lab/server && node --test server/test/*.test.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}

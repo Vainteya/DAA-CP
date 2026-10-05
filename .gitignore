@@ -66,3 +66,23 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# ---------------------------------------------------------------------------
+# Node and this project's build output
+# ---------------------------------------------------------------------------
+node_modules/
+
+# Compiled C++ engine — rebuilt by `npm install` on each machine.
+engine/bin/
+
+# Build output
+server/dist/
+web/dist/
+
+# Compression history, written at runtime
+server/data/
+
+# Editor and OS noise
+.DS_Store
+.vscode/
+.idea/

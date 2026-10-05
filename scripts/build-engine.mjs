@@ -15,7 +15,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,6 +49,47 @@ function quoteForShell(argument) {
   return /[\s"]/.test(argument) ? `"${argument.replace(/"/g, '\\"')}"` : argument;
 }
 
+function locateOnPath(command) {
+  const extensions = isWindows ? ['.exe', ''] : [''];
+  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
+    const cleaned = directory.replace(/"/g, '');
+    if (!cleaned) continue;
+    for (const extension of extensions) {
+      const candidate = join(cleaned, command + extension);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * The environment a compiler runs in. On Windows, GCC's internal programs
+ * (cc1plus.exe, as.exe, ld.exe) load DLLs such as libgcc_s_seh-1.dll,
+ * libstdc++-6.dll, zlib1.dll and libzstd.dll from PATH, and many unrelated
+ * programs (Git, Tesseract, Anaconda, Wireshark...) put their own, older
+ * copies of those DLLs on PATH. Whichever comes first wins, and a mismatched
+ * one makes cc1plus exit silently with STATUS_ENTRYPOINT_NOT_FOUND, which the
+ * g++ driver reports only as "exit code 1". Putting the compiler's own folder
+ * first on PATH, for the compiler process only, makes it load its own DLLs.
+ */
+const compilerEnvironments = new Map();
+function compilerEnvironment(compiler) {
+  if (!isWindows) return process.env;
+  if (!compilerEnvironments.has(compiler)) {
+    const location = locateOnPath(compiler);
+    let environment = process.env;
+    if (location) {
+      const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
+      environment = {
+        ...process.env,
+        [pathKey]: `${dirname(location)}${delimiter}${process.env[pathKey] ?? ''}`,
+      };
+    }
+    compilerEnvironments.set(compiler, environment);
+  }
+  return compilerEnvironments.get(compiler);
+}
+
 /**
  * Runs a compiler. Compilers are ordinary executables, so no shell is needed
  * and none is used: going through cmd.exe adds a layer of quoting that can
@@ -57,11 +98,12 @@ function quoteForShell(argument) {
  * cannot start directly.
  */
 function runCompiler(compiler, args, stdio) {
-  const direct = spawnSync(compiler, args, { stdio });
+  const env = compilerEnvironment(compiler);
+  const direct = spawnSync(compiler, args, { stdio, env });
   const needsShell =
     isWindows && direct.error && ['ENOENT', 'EINVAL'].includes(direct.error.code);
   if (!needsShell) return direct;
-  return spawnSync([compiler, ...args].map(quoteForShell).join(' '), { stdio, shell: true });
+  return spawnSync([compiler, ...args].map(quoteForShell).join(' '), { stdio, env, shell: true });
 }
 
 function findCompiler() {

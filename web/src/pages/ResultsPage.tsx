@@ -1,0 +1,186 @@
+// Results: everything measured for one file.
+//
+// /results shows the most recent run; /results/:runId shows a specific one, so
+// a result can be linked to or returned to from the history. A run that is not
+// in the loaded history is fetched on its own, which keeps a bookmarked link
+// working.
+
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+
+import { AlgorithmDetails } from '../components/AlgorithmDetails';
+import { ByteHistogram } from '../components/ByteHistogram';
+import { EmptyState, ErrorNotice, LoadingState } from '../components/EmptyState';
+import { ResultsTable } from '../components/ResultsTable';
+import { ScoreBreakdown } from '../components/ScoreBreakdown';
+import { SizeChart } from '../components/SizeChart';
+import { SpeedCharts } from '../components/SpeedChart';
+import { WinnerBanner } from '../components/WinnerBanner';
+import { ApiError, fetchRun } from '../lib/api';
+import { formatBits, formatBytes, formatNumber, formatTimestamp } from '../lib/format';
+import { useRuns } from '../lib/RunsProvider';
+import type { CompressionRun } from '../lib/types';
+
+/** Resolves the run to show: the one in the URL, else the most recent. */
+function useResolvedRun(runId: string | undefined) {
+  const { runs, activeRun, loading } = useRuns();
+  const [fetched, setFetched] = useState<CompressionRun | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [fetching, setFetching] = useState(false);
+
+  const fromHistory = runId ? runs.find((run) => run.id === runId) : activeRun;
+
+  useEffect(() => {
+    // Only reach for the API when the id is not in the history we already have.
+    if (!runId || fromHistory || loading) {
+      setFetched(null);
+      setFetchError(null);
+      return;
+    }
+    let cancelled = false;
+    setFetching(true);
+    fetchRun(runId)
+      .then((run) => {
+        if (!cancelled) setFetched(run);
+      })
+      .catch((failure: unknown) => {
+        if (cancelled) return;
+        setFetchError(
+          failure instanceof ApiError ? failure.message : 'That result could not be loaded.',
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setFetching(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [runId, fromHistory, loading]);
+
+  return {
+    run: fromHistory ?? fetched,
+    loading: loading || fetching,
+    error: fetchError,
+  };
+}
+
+function FileFacts({ run }: { run: CompressionRun }) {
+  return (
+    <div className="grid-three">
+      <div className="stat">
+        <div className="stat__label">File size</div>
+        <div className="stat__value">{formatBytes(run.file.bytes)}</div>
+        <div className="stat__note">{formatNumber(run.file.bytes)} bytes</div>
+      </div>
+      <div className="stat">
+        <div className="stat__label">Distinct byte values</div>
+        <div className="stat__value">{formatNumber(run.file.distinctByteValues)}</div>
+        <div className="stat__note">out of 256 possible</div>
+      </div>
+      <div className="stat">
+        <div className="stat__label">Entropy</div>
+        <div className="stat__value">{formatBits(run.file.shannonEntropyBitsPerByte)}</div>
+        <div className="stat__note">per byte, of a possible 8</div>
+      </div>
+      <div className="stat">
+        <div className="stat__label">Entropy floor</div>
+        <div className="stat__value">{formatBytes(run.file.entropyFloorBytes)}</div>
+        <div className="stat__note">smallest any per-byte code could reach</div>
+      </div>
+    </div>
+  );
+}
+
+export function ResultsPage() {
+  const { runId } = useParams();
+  const { run, loading, error } = useResolvedRun(runId);
+
+  if (loading) return <LoadingState label="Loading results" />;
+
+  if (error) {
+    return (
+      <div className="stack">
+        <ErrorNotice message={error} />
+        <EmptyState
+          title="That result is not available"
+          body="It may have been deleted from the history. Compressing a file creates a new result."
+        />
+      </div>
+    );
+  }
+
+  if (!run) {
+    return (
+      <EmptyState
+        title="No results yet"
+        body="Upload a file and all three algorithms will run on it. Nothing on this page is pre-filled, so there is nothing to show until then."
+      />
+    );
+  }
+
+  const failures = run.algorithms.filter((result) => result.error || !result.lossless);
+
+  return (
+    <div className="stack">
+      <header className="page__header">
+        <h1>{run.fileName}</h1>
+        <p className="page__lede">
+          Measured {formatTimestamp(run.createdAt)} &middot; {run.fileType} &middot; engine
+          version {run.engineVersion}
+        </p>
+      </header>
+
+      {failures.length > 0 ? (
+        <ErrorNotice
+          message={`${failures
+            .map((result) => result.name)
+            .join(' and ')} did not reproduce the original file exactly, so those numbers cannot be trusted. This is a bug in the engine, not in your file.`}
+        />
+      ) : null}
+
+      <WinnerBanner verdict={run.verdict} results={run.algorithms} />
+
+      <FileFacts run={run} />
+
+      <div className="card">
+        <SizeChart results={run.algorithms} />
+      </div>
+
+      <div className="card">
+        <SpeedCharts results={run.algorithms} />
+      </div>
+
+      <div className="card">
+        <div className="card__header">
+          <h2>Every measurement</h2>
+        </div>
+        <ResultsTable results={run.algorithms} recommended={run.verdict.recommended} />
+      </div>
+
+      <div className="card">
+        <ScoreBreakdown verdict={run.verdict} />
+      </div>
+
+      <div className="card">
+        <div className="card__header">
+          <h2>Why this file behaved the way it did</h2>
+          <p className="card__note">
+            The distribution of byte values is what Huffman works on, and how much the file
+            repeats itself is what LZW and LZ77 work on.
+          </p>
+        </div>
+        <ByteHistogram profile={run.file} />
+      </div>
+
+      <section className="stack">
+        <h2>Inside each algorithm</h2>
+        <AlgorithmDetails results={run.algorithms} profile={run.file} />
+      </section>
+
+      <p className="card__note">
+        Want to see how this file compares with the others you have measured?{' '}
+        <Link to="/comparison">Open the comparison</Link>.
+      </p>
+    </div>
+  );
+}

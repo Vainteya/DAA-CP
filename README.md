@@ -1,1 +1,182 @@
-# DAA-CP
+# Lossless Compression Lab
+
+**Comparative Design and Analysis of Lossless File Compression Algorithms Using Huffman, LZW and LZ77**
+
+Design and Analysis of Algorithms course project · Vainteya Patole
+
+Upload a file and this application compresses it three times — once with Huffman coding, once
+with LZW, once with LZ77 — then reports what each one actually achieved: compressed size,
+compression ratio, space saved, time taken, and whether decompressing the output reproduced the
+original file byte for byte. It then says which algorithm won for that file, and why.
+
+All three algorithms are implemented from scratch in C++. No compression library is involved,
+and no result anywhere in the application is a sample, a placeholder or an estimate: every
+number comes from compressing a file you chose.
+
+![The three algorithms compared on one file](docs/images/results-page.png)
+
+---
+
+## What it does
+
+**Real compression, verified.** Each algorithm compresses the uploaded file, then decompresses
+its own output and compares the result with the input. A result that does not round-trip
+exactly is reported as failed rather than counted, so a ratio on screen is always a ratio that
+was actually achieved losslessly.
+
+**Measured timings.** Compression and decompression are timed with a monotonic clock around the
+real calls. Files small enough to finish in microseconds are repeated until the measurement is
+meaningful, and the number of repetitions averaged is shown next to each timing.
+
+**An explained verdict.** After each run the application names the best algorithm for that file.
+Compression ratio and speed are each scored as a fraction of the best of the three and combined,
+weighting ratio 70% and speed 30%. The weights and the per-algorithm scores are shown on the
+Results page, so the recommendation can be checked rather than taken on trust.
+
+**Six pages.**
+
+| Page | What is on it |
+|---|---|
+| Home | What the project is and how it works |
+| Compress | Upload a file and run it through all three algorithms |
+| Results | Every measurement for one file, with charts and the verdict |
+| Comparison | The three algorithms side by side, plus aggregate charts across every file you have measured |
+| How it works | How each algorithm works, what it is good at, where it fails, and how this project implements it |
+| History | Every file measured so far, with the trend across them |
+
+---
+
+## Running it
+
+You need **Node.js 20.11 or newer** and a **C++ compiler**. The algorithms are C++, so they have
+to be compiled once; everything else is handled by npm.
+
+```bash
+git clone https://github.com/Vainteya/lossless-compression-lab.git
+cd lossless-compression-lab
+npm install        # installs dependencies and compiles the C++ engine
+npm run dev        # starts the API and the dashboard together
+```
+
+Then open **http://localhost:5173**.
+
+`npm install` compiles the engine as its last step. If no compiler is found it prints
+instructions and carries on rather than failing the install, and the server tries again when it
+starts.
+
+### Getting a C++ compiler
+
+| System | How |
+|---|---|
+| Windows | Install [MSYS2](https://www.msys2.org) and run `pacman -S mingw-w64-ucrt-x86_64-gcc`, or install "Desktop development with C++" from the Visual Studio Installer |
+| macOS | `xcode-select --install` |
+| Linux | `sudo apt install g++` (or your distribution's equivalent) |
+
+Afterwards, `npm run build:engine` compiles the engine on its own.
+
+### Running it as one process
+
+```bash
+npm run build      # compiles the engine, the API and the dashboard
+npm start          # serves everything from http://localhost:4000
+```
+
+In this mode the Express server also serves the built dashboard, so there is only one port.
+
+---
+
+## How it is put together
+
+```
+engine/      The three algorithms, in C++. Compiles to one binary.
+server/      Express API: uploads, running the engine, ranking, history.
+web/         React dashboard: six pages, charts, tables.
+scripts/     Builds the engine, runs its self-test.
+docs/        API reference and algorithm notes.
+```
+
+The engine is a **separate process**, not a library bound into Node. That keeps the timings
+honest — nothing in the JavaScript event loop can interfere with them — and it means the
+algorithms can be exercised from a terminal without starting a server:
+
+```bash
+./engine/bin/compression-engine analyze somefile.txt    # measure all three, as JSON
+./engine/bin/compression-engine compress lz77 in.txt out.lz77
+./engine/bin/compression-engine decompress lz77 out.lz77 restored.txt
+./engine/bin/compression-engine selftest                # round-trip every codec
+```
+
+The API server shells out to `analyze`, ranks what comes back, saves the run, and returns it.
+Uploaded files are deleted as soon as they have been measured; only the resulting numbers are
+stored, in `server/data/history.json`.
+
+See [docs/API.md](docs/API.md) for the endpoints and [docs/ALGORITHMS.md](docs/ALGORITHMS.md)
+for the file formats and implementation notes.
+
+---
+
+## Testing
+
+```bash
+npm test
+```
+
+Two suites run:
+
+- **`npm run test:engine`** round-trips every codec over nine inputs chosen to hit the awkward
+  cases: an empty file, a single byte, one byte value repeated five thousand times, every byte
+  value exactly once, a run pattern that triggers LZW's one-step-ahead dictionary case, 400 KB
+  of incompressible noise, and 2 MB of mixed runs that fills LZW's dictionary and forces it to
+  reset. A codec that does not reproduce its input exactly fails the build.
+- **`npm run test:api`** drives the real API over HTTP with real files through the real engine —
+  nothing is stubbed. It checks that measurements are internally consistent, that incompressible
+  data is reported honestly rather than flattered, that empty and oversized uploads are refused
+  with an explanation, that the history survives concurrent uploads, and that the ranking logic
+  behaves at its edges.
+
+---
+
+## What the results actually show
+
+A few findings that come out of running real files through it:
+
+**Huffman tracks the file's entropy almost exactly.** On a 156 KB word list, Huffman's average
+code length came out at 4.68 bits per byte against a Shannon entropy of 4.66 — within three
+hundredths of a bit of the theoretical floor for any per-byte code. That is the source coding
+theorem showing up in a measurement.
+
+**Entropy does not predict compressibility.** A file of sampled sine values measured 7.60 bits
+per byte, nearly as unpredictable as random data by that measure, and Huffman managed 1.04x on
+it. LZ77 got 15.56x. Order-0 entropy only counts how often each byte value occurs; it is blind
+to the fact that the values repeat in a pattern, which is exactly what a dictionary coder
+exploits.
+
+**Dictionary coders are not always ahead.** On a list of unrelated words, Huffman won at 1.71x
+while LZ77 managed 1.02x — there were no repeated sequences long enough to pay for a 24-bit
+reference, so LZ77 wrote almost everything as literals and spent an extra bit on each one.
+
+**Nothing compresses random data.** 150 KB from `/dev/urandom` came out larger under all three:
+Huffman by 0.2%, LZ77 by 12.4%, LZW by 39.6%. This is not a shortcoming of the implementations but
+the counting argument — there are more files of a given length than there are shorter files to
+map them onto, so no lossless scheme can shrink every input. Compressing a JPEG or a ZIP
+demonstrates the same thing.
+
+---
+
+## Configuration
+
+The defaults need no configuration. These environment variables change them:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PORT` | `4000` | Port the API listens on |
+| `MAX_UPLOAD_BYTES` | `20971520` (20 MB) | Largest file accepted |
+| `MAX_HISTORY` | `200` | Runs kept before the oldest are dropped |
+| `DATA_DIR` | `server/data` | Where the history file is written |
+| `ENGINE_TIMEOUT_MS` | `120000` | How long one analysis may take |
+
+---
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -5,9 +5,16 @@
 // No CMake, no generator, nothing to install beyond the compiler itself. The
 // API server calls this script automatically when the binary is missing, so in
 // practice nobody has to run it by hand.
+//
+// When the build fails, this script's job is to say why. A compiler that
+// exits without printing anything (which on Windows usually means part of
+// the toolchain could not load a DLL) is otherwise indistinguishable from a
+// problem in this project's code, so on failure it reports the exit code in a
+// readable form and compiles a three-line test program to tell the two apart.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,32 +29,85 @@ const sourceFiles = ['main.cpp', 'analysis.cpp', 'huffman.cpp', 'lzw.cpp', 'lz77
   (name) => join(engineDirectory, 'src', name),
 );
 
-const candidateCompilers = isWindows ? ['g++', 'clang++', 'c++'] : ['g++', 'clang++', 'c++'];
+const candidateCompilers = ['g++', 'clang++', 'c++'];
+
+/** Windows reports a crashed or unloadable process as an NTSTATUS exit code. */
+const WINDOWS_EXIT_CODES = {
+  0xc0000135:
+    'a DLL the compiler needs could not be found (STATUS_DLL_NOT_FOUND). The compiler\'s own ' +
+    '"bin" folder is probably missing from PATH, or only part of the toolchain is installed.',
+  0xc0000139:
+    'the compiler loaded a DLL with the wrong version (STATUS_ENTRYPOINT_NOT_FOUND). Another ' +
+    'program on PATH, often Git, Anaconda or an older MinGW, ships its own copy of the GCC ' +
+    'runtime DLLs. Put your compiler\'s "bin" folder first on PATH.',
+  0xc0000005: 'the compiler crashed (STATUS_ACCESS_VIOLATION).',
+  0xc000007b:
+    'a 32-bit and a 64-bit part of the toolchain were mixed (STATUS_INVALID_IMAGE_FORMAT).',
+};
+
+function quoteForShell(argument) {
+  return /[\s"]/.test(argument) ? `"${argument.replace(/"/g, '\\"')}"` : argument;
+}
+
+/**
+ * Runs a compiler. Compilers are ordinary executables, so no shell is needed
+ * and none is used: going through cmd.exe adds a layer of quoting that can
+ * break on unusual paths and hides what was actually run. The shell is only a
+ * fallback for a compiler installed as a .cmd or .bat wrapper, which Windows
+ * cannot start directly.
+ */
+function runCompiler(compiler, args, stdio) {
+  const direct = spawnSync(compiler, args, { stdio });
+  const needsShell =
+    isWindows && direct.error && ['ENOENT', 'EINVAL'].includes(direct.error.code);
+  if (!needsShell) return direct;
+  return spawnSync([compiler, ...args].map(quoteForShell).join(' '), { stdio, shell: true });
+}
 
 function findCompiler() {
   for (const compiler of candidateCompilers) {
-    const probe = spawnSync(compiler, ['--version'], { stdio: 'ignore', shell: isWindows });
+    const probe = runCompiler(compiler, ['--version'], 'ignore');
     if (probe.status === 0) return compiler;
   }
   return null;
 }
 
-export function buildEngine({ quiet = false } = {}) {
-  const compiler = findCompiler();
-  if (!compiler) {
-    throw new Error(
-      'No C++ compiler found. The compression algorithms are written in C++ and have to be ' +
-        'compiled once before the API server can run them.\n' +
-        '  Windows: install MSYS2 (https://www.msys2.org) and run "pacman -S mingw-w64-ucrt-x86_64-gcc", ' +
-        'or install "Desktop development with C++" from the Visual Studio Installer.\n' +
-        '  macOS:   run "xcode-select --install".\n' +
-        '  Linux:   install the g++ package, e.g. "sudo apt install g++".\n' +
-        'Then run "npm run build:engine" again.',
-    );
+/** Turns a spawn result into a sentence a person can act on. */
+function describeExit(result) {
+  if (result.error) return `it could not be started: ${result.error.message}`;
+  if (result.signal) return `it was stopped by signal ${result.signal}`;
+
+  const status = result.status ?? -1;
+  const unsigned = status >>> 0;
+  const hex = `0x${unsigned.toString(16).toUpperCase()}`;
+  if (isWindows && WINDOWS_EXIT_CODES[unsigned]) {
+    return `it exited with code ${hex}: ${WINDOWS_EXIT_CODES[unsigned]}`;
   }
+  return unsigned > 0xffff ? `it exited with code ${status} (${hex})` : `it exited with code ${status}`;
+}
 
-  mkdirSync(outputDirectory, { recursive: true });
+/**
+ * Compiles a trivial program. If even this fails, the toolchain is broken and
+ * nothing in this repository can fix it; if it succeeds, the problem is
+ * specific to the engine's sources.
+ */
+function compilerCanBuildHelloWorld(compiler) {
+  const scratch = mkdtempSync(join(tmpdir(), 'compression-lab-probe-'));
+  try {
+    const source = join(scratch, 'probe.cpp');
+    writeFileSync(source, '#include <iostream>\nint main() { std::cout << "ok"; return 0; }\n');
+    const result = runCompiler(
+      compiler,
+      ['-std=c++17', source, '-o', join(scratch, isWindows ? 'probe.exe' : 'probe')],
+      'pipe',
+    );
+    return result.status === 0;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
 
+function compilerArguments(compiler) {
   const args = [
     '-std=c++17',
     '-O2',
@@ -58,19 +118,53 @@ export function buildEngine({ quiet = false } = {}) {
     '-o',
     enginePath,
   ];
+  // MinGW links the C++ runtime as DLLs by default, and the engine is started
+  // by Node rather than from the compiler's own terminal, so those DLLs may
+  // not be found at run time, or a different program's copy of them may be
+  // found first. Linking them in makes the .exe self-contained.
+  if (isWindows && compiler === 'g++') args.unshift('-static');
+  return args;
+}
+
+export function buildEngine({ quiet = false } = {}) {
+  const compiler = findCompiler();
+  if (!compiler) {
+    throw new Error(
+      'No C++ compiler found. The compression algorithms are written in C++ and have to be ' +
+        'compiled once before the API server can run them.\n' +
+        '  Windows: install MSYS2 (https://www.msys2.org) and run "pacman -S mingw-w64-ucrt-x86_64-gcc", ' +
+        'then add C:\\msys64\\ucrt64\\bin to PATH. Or install "Desktop development with C++" from ' +
+        'the Visual Studio Installer.\n' +
+        '  macOS:   run "xcode-select --install".\n' +
+        '  Linux:   install the g++ package, e.g. "sudo apt install g++".\n' +
+        'Then run "npm run build:engine" again.',
+    );
+  }
+
+  mkdirSync(outputDirectory, { recursive: true });
+  const args = compilerArguments(compiler);
 
   if (!quiet) {
     console.log(`Building the compression engine with ${compiler}...`);
   }
 
-  const build = spawnSync(compiler, args, {
-    stdio: quiet ? 'pipe' : 'inherit',
-    shell: isWindows,
-  });
+  const build = runCompiler(compiler, args, quiet ? 'pipe' : 'inherit');
 
   if (build.status !== 0) {
-    const details = quiet && build.stderr ? `\n${build.stderr.toString()}` : '';
-    throw new Error(`${compiler} failed to build the compression engine.${details}`);
+    const compilerOutput = quiet && build.stderr ? `\n${build.stderr.toString()}` : '';
+    const commandLine = [compiler, ...args].map(quoteForShell).join(' ');
+    const diagnosis = compilerCanBuildHelloWorld(compiler)
+      ? 'The same compiler builds a simple test program, so the problem is in the engine ' +
+        'sources. The compiler output above has the details; please report it.'
+      : `The same compiler cannot build even a three-line test program either, so the ` +
+        `compiler installation itself is broken rather than anything in this project. Running ` +
+        `"${compiler} --version" in a new terminal, and checking which "${compiler}" is found ` +
+        `first ("where ${compiler}" on Windows, "which ${compiler}" elsewhere), is the place to start.`;
+
+    throw new Error(
+      `${compiler} failed to build the compression engine: ${describeExit(build)}${compilerOutput}\n\n` +
+        `${diagnosis}\n\nThe command was:\n  ${commandLine}`,
+    );
   }
 
   if (!quiet) {

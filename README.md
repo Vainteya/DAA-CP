@@ -68,11 +68,18 @@ starts.
 
 | System | How |
 |---|---|
-| Windows | Install [MSYS2](https://www.msys2.org) and run `pacman -S mingw-w64-ucrt-x86_64-gcc`, or install "Desktop development with C++" from the Visual Studio Installer |
+| Windows | Install [MSYS2](https://www.msys2.org), run `pacman -S mingw-w64-ucrt-x86_64-gcc` in the MSYS2 UCRT64 terminal, then add `C:\msys64\ucrt64\bin` to your PATH and open a new terminal |
 | macOS | `xcode-select --install` |
 | Linux | `sudo apt install g++` (or your distribution's equivalent) |
 
 Afterwards, `npm run build:engine` compiles the engine on its own.
+
+If the build fails, the script says why: it prints the compiler's exit code in plain words,
+checks whether the same compiler can build a three-line test program (which separates a broken
+compiler installation from a problem in this project), and prints the exact command it ran so you
+can run it yourself. On Windows, a compiler that fails without printing any error almost always
+means another program on PATH (often Git, Anaconda or an older MinGW) is supplying mismatched
+GCC DLLs; putting your compiler's `bin` folder first on PATH fixes it.
 
 ### Running it as one process
 

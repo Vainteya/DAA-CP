@@ -103,11 +103,11 @@ export function DownloadPanel({ run }: { run: CompressionRun }) {
   return (
     <div className="stack">
       <div>
-        <h2>Download and export</h2>
+        <h2>Download the compressed file</h2>
         <p className="card__note">
-          A compressed download is a self-contained .clab file: it records which method made it
-          and a checksum of the original, so the <Link to="/restore">Restore page</Link> can turn
-          it back into exactly this file.
+          Pick a method to download this file compressed by it. The download is a self-contained
+          .clab file: it records which method made it and a checksum of the original, so the{' '}
+          <Link to="/restore">Restore page</Link> can turn it back into exactly this file.
           {isSample ? null : localFile ? null : (
             <> The server does not keep uploads, so you will be asked to choose the file again.</>
           )}
@@ -123,17 +123,28 @@ export function DownloadPanel({ run }: { run: CompressionRun }) {
             style={{ ['--series-colour' as string]: getAlgorithmColour(result.id) }}
             disabled={busy !== null}
             onClick={() => requestDownload(result.id)}
+            aria-label={`Download the ${result.name} .clab file`}
           >
             <span className="series-key">
               <span className="series-key__swatch" aria-hidden="true" />
               {result.name}
             </span>
-            <span className="download__size">
-              {busy === result.id ? 'Compressing…' : formatBytes(result.compressedBytes)}
-            </span>
+            <span className="download__size">{formatBytes(result.compressedBytes)}</span>
             <span className="download__hint">
-              Download .clab, {formatBytes(result.compressedBytes + archiveHeaderBytes(result.id, run.fileName))}{' '}
-              with its header
+              {formatBytes(result.compressedBytes + archiveHeaderBytes(result.id, run.fileName))} as a .clab
+              file, with its header
+            </span>
+            <span className="download__action">
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M2.5 13.5h11"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              {busy === result.id ? 'Compressing…' : 'Download .clab'}
             </span>
           </button>
         ))}
@@ -148,6 +159,7 @@ export function DownloadPanel({ run }: { run: CompressionRun }) {
         onChange={(event) => onReselect(event.target.files?.[0])}
       />
 
+      <h3 className="download__subheading">Export the results</h3>
       <div className="pill-row">
         <button
           type="button"

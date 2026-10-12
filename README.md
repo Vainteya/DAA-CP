@@ -49,19 +49,14 @@ records the method, the original name and a CRC-32 of the original. The Restore 
 back into the original, verifies the checksum, and can compare the result byte for byte with
 the original file.
 
-**Export.** Results, the history and benchmarks export as CSV, and a single result or a
-benchmark exports as a PDF report with tables and charts.
-
-**Complexity benchmark.** Runs every method at sizes doubling from 1 KB to 10 MB, times each one
-properly, fits O(n), O(n log n) and O(n²) to the measurements, and explains how closely they
-follow the theory. A separate experiment times the Huffman tree build against the number of
-distinct symbols, to show its O(k log k).
+**Export.** Results and the history export as CSV, and a single result exports as a PDF
+report with tables and a chart.
 
 **Step-by-step visualizer.** Type a short string and step through the Huffman tree being built,
 the LZW dictionary growing, or LZ77 finding its matches, with an explanation of each step. The
 steps are recorded by the engine as it runs, and checked by rebuilding its exact output from them.
 
-**Nine pages.**
+**Seven pages.**
 
 | Page | What is on it |
 |---|---|
@@ -69,8 +64,6 @@ steps are recorded by the engine as it runs, and checked by rebuilding its exact
 | Compress | Upload a file, or pick a built-in sample, and run it through every method |
 | Results | Every measurement for one file, with charts, the verdict, downloads and exports |
 | Restore | Turn a downloaded `.clab` file back into the original, verified |
-| Comparison | The methods side by side, plus aggregate charts across every file you have measured |
-| Benchmark | Measured running time against theoretical complexity, from 1 KB to 10 MB |
 | Visualizer | Each algorithm working through a short string, one step at a time |
 | How it works | How each algorithm works, what it is good at, where it fails, and how this project implements it |
 | History | Every file measured so far, with the trend across them |
@@ -126,9 +119,9 @@ In this mode the Express server also serves the built dashboard, so there is onl
 ## How it is put together
 
 ```
-engine/      The algorithms, archive format, benchmark and traces, in C++. Compiles to one binary.
-server/      Express API: uploads, samples, downloads, benchmarks, ranking, history.
-web/         React dashboard: nine pages, charts, tables, CSV and PDF export.
+engine/      The algorithms, archive format, sample data and traces, in C++. Compiles to one binary.
+server/      Express API: uploads, samples, downloads, ranking, history.
+web/         React dashboard: seven pages, charts, tables, CSV and PDF export.
 scripts/     Builds the engine, runs its self-test.
 docs/        API reference and algorithm notes.
 ```
@@ -143,7 +136,6 @@ algorithms can be exercised from a terminal without starting a server:
 ./engine/bin/compression-engine decompress hybrid out.hyb restored.txt
 ./engine/bin/compression-engine pack lz77 in.txt in.txt.lz77.clab   # self-contained archive
 ./engine/bin/compression-engine unpack in.txt.lz77.clab restored.txt
-./engine/bin/compression-engine benchmark text 1048576  # timings as JSON lines
 ./engine/bin/compression-engine trace huffman word.txt  # every step, as JSON
 ./engine/bin/compression-engine selftest                # round-trip every codec
 ```
@@ -179,9 +171,8 @@ Two suites run:
   behaves at its edges. It downloads every sample with every method and restores it byte for
   byte; round-trips empty input, a single character, every byte value, random binary, UTF-8 and
   a repeat at the edge of the LZ77 window through the `.clab` format for all four methods; checks
-  that damaged, truncated and tampered archives are refused; checks the visualizer traces against
-  the engine; runs a small benchmark end to end; and tests the curve fitting on timings of known
-  shape.
+  that damaged, truncated and tampered archives are refused; and checks the visualizer traces
+  against the engine.
 
 ---
 

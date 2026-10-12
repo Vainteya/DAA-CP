@@ -6,11 +6,10 @@
 // formatted string such as "1.5 KB" that has to be parsed back.
 //
 // The values are exactly the ones the API returned. Nothing is recomputed
-// here except the derived per-byte time in the benchmark export, which is
-// stated in its column name.
+// here.
 
-import { getAlgorithmName, inAlgorithmOrder } from './algorithms';
-import type { BenchmarkRun, CompressionRun } from './types';
+import { inAlgorithmOrder } from './algorithms';
+import type { CompressionRun } from './types';
 
 type Cell = string | number | boolean | null | undefined;
 
@@ -94,131 +93,6 @@ export function runToCsv(run: CompressionRun): string {
 /** One row per algorithm per run, for the whole history. */
 export function historyToCsv(runs: CompressionRun[]): string {
   return toCsv(RUN_HEADER, runs.flatMap(runRows));
-}
-
-/**
- * Every timing a benchmark made. Codec timings are per input size; the
- * tree-build experiment is per alphabet size, so `n` means bytes for the first
- * and distinct symbols for the second, and the `measurement` column says which.
- */
-export function benchmarkToCsv(run: BenchmarkRun): string {
-  const header = [
-    'benchmark_id',
-    'data_kind',
-    'seed',
-    'measurement',
-    'algorithm',
-    'n',
-    'median_us',
-    'min_us',
-    'max_us',
-    'trials',
-    'passes_per_trial',
-    'ns_per_byte',
-    'compressed_bytes',
-    'lossless',
-  ];
-  const rows: Cell[][] = [];
-  for (const point of run.points) {
-    for (const direction of ['compress', 'decompress'] as const) {
-      const timing = point[direction];
-      rows.push([
-        run.id,
-        run.dataKind,
-        run.seed,
-        direction,
-        point.algorithm,
-        point.bytes,
-        timing.medianUs,
-        timing.minUs,
-        timing.maxUs,
-        timing.trials,
-        timing.passesPerTrial,
-        point.bytes > 0 ? (timing.medianUs * 1000) / point.bytes : null,
-        point.compressedBytes,
-        point.lossless,
-      ]);
-    }
-  }
-  for (const point of run.treePoints) {
-    rows.push([
-      run.id,
-      run.dataKind,
-      run.seed,
-      'huffman-tree-build',
-      'huffman',
-      point.symbols,
-      point.build.medianUs,
-      point.build.minUs,
-      point.build.maxUs,
-      point.build.trials,
-      point.build.passesPerTrial,
-      null,
-      null,
-      null,
-    ]);
-  }
-  return toCsv(header, rows);
-}
-
-/** The fitted models behind the benchmark's interpretation, one row per fit. */
-export function benchmarkFitsToCsv(run: BenchmarkRun): string {
-  const header = [
-    'algorithm',
-    'algorithm_name',
-    'direction',
-    'theory',
-    'fit_from_bytes',
-    'log_log_exponent',
-    'model',
-    'slope_us_per_unit',
-    'intercept_us',
-    'r_squared',
-    'relative_error',
-    'best_model',
-    'decisive',
-    'classification',
-  ];
-  const rows: Cell[][] = run.analysis.flatMap((analysis) =>
-    analysis.fits.map((fit) => [
-      analysis.algorithm,
-      getAlgorithmName(analysis.algorithm),
-      analysis.direction,
-      analysis.theory,
-      analysis.fitFromBytes,
-      analysis.exponent,
-      fit.model,
-      fit.slope,
-      fit.intercept,
-      fit.rSquared,
-      fit.relativeError,
-      fit.model === analysis.bestModel,
-      analysis.decisiveFit,
-      analysis.classification,
-    ]),
-  );
-  if (run.treeAnalysis) {
-    const tree = run.treeAnalysis;
-    for (const fit of tree.fits) {
-      rows.push([
-        'huffman',
-        'Huffman tree build',
-        'tree-build',
-        tree.theory,
-        null,
-        tree.exponent,
-        fit.model,
-        fit.slope,
-        fit.intercept,
-        fit.rSquared,
-        fit.relativeError,
-        fit.model === tree.bestModel,
-        tree.decisiveFit,
-        null,
-      ]);
-    }
-  }
-  return toCsv(header, rows);
 }
 
 /** "notes.txt" -> "notes"; used to name exports after the file they describe. */

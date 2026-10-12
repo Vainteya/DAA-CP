@@ -35,7 +35,6 @@ const sourceFiles = [
   'registry.cpp',
   'archive.cpp',
   'generate.cpp',
-  'benchmark.cpp',
   'trace.cpp',
 ].map(
   (name) => join(engineDirectory, 'src', name),

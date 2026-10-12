@@ -135,9 +135,6 @@ export function HomePage() {
           <Link className="button button--quiet" to="/visualizer">
             Watch them step by step
           </Link>
-          <Link className="button button--quiet" to="/benchmark">
-            Measure their complexity
-          </Link>
           <Link className="button button--quiet" to="/algorithms">
             Read how the algorithms work
           </Link>

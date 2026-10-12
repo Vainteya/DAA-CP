@@ -10,7 +10,6 @@ import { engineIsBuilt, getEngineVersion, REQUIRED_ENGINE_VERSION } from './lib/
 import { RANKING_WEIGHTS } from './lib/ranking.js';
 import { ALGORITHM_IDS } from './lib/types.js';
 import { archiveRouter, maxRestoreBytes } from './routes/archive.js';
-import { benchmarksRouter } from './routes/benchmarks.js';
 import { compressRouter, maxUploadBytes } from './routes/compress.js';
 import { runsRouter } from './routes/runs.js';
 import { samplesRouter } from './routes/samples.js';
@@ -49,7 +48,6 @@ export function createApp() {
   api.use(compressRouter);
   api.use(samplesRouter);
   api.use(archiveRouter);
-  api.use(benchmarksRouter);
   api.use(traceRouter);
   api.use(runsRouter);
   app.use('/api', api);

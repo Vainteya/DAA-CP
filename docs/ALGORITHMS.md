@@ -191,34 +191,6 @@ reproduces the original exactly or fails with a reason.
 
 ---
 
-## Complexity benchmark
-
-`engine/src/benchmark.cpp` measures; `server/src/lib/complexity.ts` analyses.
-
-**Inputs.** One buffer of generated data (English-like text, log lines or random bytes, from a
-fixed seed) of the maximum size; every size is a prefix of it, so only n changes. Sizes double
-from 1 KB; a power of two within 1.5x of the maximum is replaced by the maximum, so a 10 MB run
-measures 1 KB ... 4 MB and 10 MB.
-
-**Timing.** For each method and size: one untimed pass compresses, decompresses and checks the
-round trip, and its duration calibrates how many passes make a trial last at least 20 ms. Then
-three to five trials are timed (fewer once a point has used 600 ms) and the median of the
-per-pass time is reported, with the minimum and maximum. The median ignores a trial slowed by
-something else on the machine.
-
-**Tree experiment.** `huffmanBuildTreeOnly` builds the tree from k pseudo-random counts for k
-from 2 to 256, isolating the O(k log k) part that is invisible in whole-file timings.
-
-**Analysis.** Fits use sizes from 64 KB up, where fixed per-call costs no longer dominate. The
-log-log slope gives a model-free exponent. Each model time = a f(n) + b is fitted by least squares
-weighted by 1/time², i.e. on relative error, so small and large sizes count equally; a negative
-intercept is refitted through the origin. A best fit is only called decisive if its error is at
-most 0.8x the runner-up's and at least a percentage point lower. Because n and n log n are hard
-to separate by fit error over this range, the classification also looks at time per byte: flat
-is linear, and n log n would raise it by log2(n_max) / log2(n_min).
-
----
-
 ## Visualizer traces
 
 `engine/src/trace.cpp`. Runs the real algorithm on a short input (the API allows 200 bytes) and

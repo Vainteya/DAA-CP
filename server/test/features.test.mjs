@@ -1,6 +1,6 @@
-// End-to-end tests for the sample files, the downloadable .clab format, the
-// step-by-step traces and the complexity benchmark. Like api.test.mjs, these
-// go through the real HTTP API and the real C++ engine; nothing is stubbed.
+// End-to-end tests for the sample files, the downloadable .clab format and the
+// step-by-step traces. Like api.test.mjs, these go through the real HTTP API
+// and the real C++ engine; nothing is stubbed.
 //
 // The central property is the round trip: whatever goes in must come back out
 // byte for byte, for every method, every sample and every awkward input.
@@ -263,60 +263,5 @@ describe('step-by-step traces', () => {
     });
     assert.equal(response.status, 400);
     assert.match(body.error, /200/);
-  });
-});
-
-describe('complexity benchmark', () => {
-  test('a small benchmark measures every method at every size and fits the curves', async () => {
-    const started = await json('/api/benchmarks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dataKind: 'repetitive', maxBytes: 64 * 1024 }),
-    });
-    assert.equal(started.response.status, 202);
-
-    // Only one benchmark at a time, or their timings would interfere.
-    const second = await json('/api/benchmarks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dataKind: 'text', maxBytes: 16 * 1024 }),
-    });
-    assert.equal(second.response.status, 409);
-
-    let job = started.body;
-    while (job.status === 'running') {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      job = (await json(`/api/benchmarks/jobs/${job.id}`)).body;
-    }
-    assert.equal(job.status, 'finished', job.error);
-
-    const run = job.result;
-    assert.deepEqual(run.sizes, [1024, 2048, 4096, 8192, 16384, 32768, 65536]);
-    assert.equal(run.points.length, run.sizes.length * METHODS.length);
-    for (const point of run.points) {
-      assert.equal(point.lossless, true, `${point.algorithm} at ${point.bytes} bytes did not round-trip`);
-      assert.ok(point.compress.medianUs > 0 && point.decompress.medianUs > 0);
-      assert.ok(point.compress.minUs <= point.compress.medianUs && point.compress.medianUs <= point.compress.maxUs);
-    }
-    assert.equal(run.analysis.length, METHODS.length * 2);
-    for (const analysis of run.analysis) {
-      assert.equal(analysis.fits.length, 3);
-      assert.ok(Number.isFinite(analysis.exponent));
-      assert.ok(analysis.interpretation.length > 50);
-    }
-    assert.ok(run.treePoints.length > 5);
-    assert.ok(run.treeAnalysis);
-
-    const saved = (await json('/api/benchmarks')).body.benchmarks;
-    assert.equal(saved[0].id, run.id);
-  });
-
-  test('out-of-range sizes are rejected', async () => {
-    const { response } = await json('/api/benchmarks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dataKind: 'text', maxBytes: 50 * 1024 * 1024 }),
-    });
-    assert.equal(response.status, 400);
   });
 });

@@ -27,7 +27,6 @@ add_executable(compression-engine
   src/registry.cpp
   src/archive.cpp
   src/generate.cpp
-  src/benchmark.cpp
   src/trace.cpp
 )
 

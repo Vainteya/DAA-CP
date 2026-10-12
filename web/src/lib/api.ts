@@ -7,9 +7,6 @@
 import type {
   AlgorithmId,
   ArchiveInfo,
-  BenchmarkDataKind,
-  BenchmarkJob,
-  BenchmarkRun,
   CompressionRun,
   SampleDescription,
   SampleId,
@@ -190,38 +187,6 @@ export async function restoreArchive(file: File): Promise<RestoredFile> {
       verified: headers.get('X-Clab-Verified') === 'true',
     },
   };
-}
-
-// ---------------------------------------------------------------------------
-// Complexity benchmark
-
-export function startBenchmark(dataKind: BenchmarkDataKind, maxBytes: number): Promise<BenchmarkJob> {
-  return postJson<BenchmarkJob>('/api/benchmarks', { dataKind, maxBytes });
-}
-
-export function fetchBenchmarkJob(id: string): Promise<BenchmarkJob> {
-  return requestJson<BenchmarkJob>(`/api/benchmarks/jobs/${encodeURIComponent(id)}`);
-}
-
-/** The benchmark running now, if any, so a page opened mid-run can show it. */
-export function fetchCurrentBenchmarkJob(): Promise<BenchmarkJob | null> {
-  return requestJson<{ job: BenchmarkJob | null }>('/api/benchmarks/jobs/current').then(
-    (body) => body.job,
-  );
-}
-
-export async function cancelBenchmarkJob(id: string): Promise<void> {
-  await send(`/api/benchmarks/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' });
-}
-
-export function fetchBenchmarks(): Promise<BenchmarkRun[]> {
-  return requestJson<{ benchmarks: BenchmarkRun[] }>('/api/benchmarks').then(
-    (body) => body.benchmarks,
-  );
-}
-
-export async function deleteBenchmark(id: string): Promise<void> {
-  await send(`/api/benchmarks/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 // ---------------------------------------------------------------------------

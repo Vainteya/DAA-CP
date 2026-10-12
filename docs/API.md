@@ -234,46 +234,6 @@ or would restore to more than `MAX_RESTORE_BYTES` is refused with `422` and the 
 
 ---
 
-## Complexity benchmark
-
-A benchmark runs as a background job, because a full run takes far longer than a request should.
-Only one runs at a time.
-
-### `POST /api/benchmarks`
-
-`{ "dataKind": "text" | "repetitive" | "random", "maxBytes": 10485760, "algorithms": [...] }`.
-`maxBytes` is 16 KB to 10 MB; `algorithms` defaults to all four. Returns `202` with the job, or
-`409` with `runningId` if another benchmark is running.
-
-### `GET /api/benchmarks/jobs/:id`
-
-The job: `status` (`running`, `finished`, `failed`, `cancelled`), `completedSteps` of
-`totalSteps`, the `points` measured so far and, once finished, `result`, the saved benchmark.
-
-### `GET /api/benchmarks/jobs/current`
-
-`{ "job": ... }`, the running job or `null`.
-
-### `DELETE /api/benchmarks/jobs/:id`
-
-Cancels a running job. `204`.
-
-### `GET /api/benchmarks`, `GET /api/benchmarks/:id`, `DELETE /api/benchmarks/:id`
-
-Saved results, newest first (the last 20 are kept), one result, or remove one.
-
-### Benchmark object
-
-| Field | Meaning |
-|---|---|
-| `sizes` | Input sizes measured, doubling from 1 KB, with the last step going to the maximum |
-| `points[]` | Per method and size: `bytes`, `compressedBytes`, `lossless`, and `compress` / `decompress` timings, each `{ medianUs, minUs, maxUs, trials, passesPerTrial }` in microseconds |
-| `treePoints[]` | Huffman tree construction alone: `symbols` (k), `nodes`, `build` timing |
-| `analysis[]` | Per method and direction: `theory`, `exponent` (log-log slope over the fitted range), `fits` (O(n), O(n log n), O(n²): `slope`, `intercept`, `rSquared`, `relativeError`), `bestModel`, `decisiveFit`, `classification`, `nanosecondsPerByte`, `perByteGrowth`, `nLogNPerByteGrowth`, `interpretation` |
-| `treeAnalysis` | The same for the tree build against k |
-
----
-
 ## `POST /api/trace`
 
 `{ "algorithm": "huffman" | "lzw" | "lz77", "text": "ABRACADABRA" }`, at most 200 bytes of UTF-8.

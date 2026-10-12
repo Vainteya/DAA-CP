@@ -1,7 +1,7 @@
 // Downloadable compressed files, and restoring them.
 //
 //   POST /api/archive               multipart: file, method -> a .clab file
-//   POST /api/runs/:id/archive      ?method= -> a .clab file of a sample run's bytes
+//   POST /api/runs/:id/archive      ?method= -> a .clab file of the bytes a run measured
 //   POST /api/restore               multipart: a .clab file -> the original bytes
 //
 // A .clab file is self-contained: it names the method it was compressed with
@@ -18,7 +18,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 
 import { EngineCommandError, EngineMissingError, packFile, unpackFile } from '../lib/engine.js';
 import { materialiseSample } from '../lib/samples.js';
-import { getRun } from '../lib/store.js';
+import { findOriginal, getRun } from '../lib/store.js';
 import { ALGORITHM_IDS, type AlgorithmId, type ArchiveInfo } from '../lib/types.js';
 import { withSingleFile } from '../lib/uploads.js';
 
@@ -115,13 +115,24 @@ archiveRouter.post('/runs/:id/archive', async (request: Request, response: Respo
     response.status(404).json({ error: 'No compression run with that id is in the history.' });
     return;
   }
+
   if (run.source?.kind !== 'sample') {
-    // Uploaded files are deleted once measured, so the server cannot rebuild
-    // them; the dashboard asks for the file again instead.
-    response.status(409).json({
-      error:
-        'This run was an upload, and uploaded files are not kept on the server. Choose the same file again to download it compressed.',
-    });
+    // An upload: compress the copy kept with the run.
+    const original = await findOriginal(run.id);
+    if (!original) {
+      // Only runs from before uploads were kept get here; their files are gone,
+      // so the dashboard asks for the file again instead.
+      response.status(409).json({
+        error:
+          'This upload was measured before uploaded files were kept on the server. Choose the same file again to download it compressed.',
+      });
+      return;
+    }
+    try {
+      await sendArchive(response, original, method, run.fileName);
+    } catch (failure) {
+      handleEngineFailure(failure, response, next);
+    }
     return;
   }
 

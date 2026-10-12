@@ -2,7 +2,8 @@
 //
 // Takes an uploaded file, hands it to the C++ engine, ranks the algorithms on
 // the measurements that came back, saves the run to the history and returns
-// it. The uploaded bytes are deleted before the response is sent.
+// it. A copy of the upload is kept with the run so its compressed file can be
+// downloaded later; the temporary upload itself is deleted.
 
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
@@ -11,7 +12,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 
 import { analyzeFile, EngineMissingError } from '../lib/engine.js';
 import { rankAlgorithms } from '../lib/ranking.js';
-import { addRun } from '../lib/store.js';
+import { addRun, keepOriginal } from '../lib/store.js';
 import type { CompressionRun, RunSource } from '../lib/types.js';
 import { withSingleFile } from '../lib/uploads.js';
 
@@ -36,6 +37,9 @@ export async function measureAndSave(
     verdict: rankAlgorithms(report.algorithms),
     source,
   };
+  // Kept before the run is saved, so a run that says its upload is kept
+  // always has it.
+  if (source.kind === 'upload' && source.kept) await keepOriginal(run.id, path);
   await addRun(run);
   return run;
 }
@@ -65,7 +69,7 @@ compressRouter.post(
         uploaded.path,
         uploaded.originalname,
         uploaded.mimetype || 'application/octet-stream',
-        { kind: 'upload' },
+        { kind: 'upload', kept: true },
       );
       response.status(201).json(run);
     } catch (failure) {
@@ -75,8 +79,8 @@ compressRouter.post(
       }
       next(failure);
     } finally {
-      // The uploaded bytes have been measured and are no longer needed. Nothing
-      // the user uploads is kept on disk past this point.
+      // The temporary upload has been measured and, if it succeeded, copied
+      // to the run's own storage, so it is no longer needed.
       await rm(uploaded.path, { force: true }).catch(() => undefined);
     }
   }),

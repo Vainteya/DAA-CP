@@ -3,10 +3,14 @@
 // A database would be more than this needs. One run is a few kilobytes of
 // numbers, the history is capped, and a plain file means the project starts
 // with `npm run dev` and nothing else — no service to install, no migrations.
-// Uploaded files themselves are never kept: they are deleted as soon as the
-// engine has measured them, so the history holds only measurements.
+//
+// An uploaded file is kept next to the history, under uploads/<run id>, so
+// its compressed .clab file can be downloaded at any time later without
+// asking for the file again. It lives exactly as long as its run: deleting
+// the run, clearing the history or the run falling off the end of the
+// history deletes it too. Samples are not kept; they regenerate from a seed.
 
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,6 +19,7 @@ import type { CompressionRun } from './types.js';
 const serverRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dataDirectory = process.env.DATA_DIR ?? join(serverRoot, 'data');
 const historyFile = join(dataDirectory, 'history.json');
+const uploadsDirectory = join(dataDirectory, 'uploads');
 
 /** Oldest runs beyond this are dropped so the file cannot grow without bound. */
 const maxStoredRuns = Number(process.env.MAX_HISTORY ?? 200);
@@ -77,8 +82,9 @@ export async function addRun(run: CompressionRun): Promise<CompressionRun> {
   await queueWrite(async () => {
     const runs = await load();
     runs.unshift(run);
-    if (runs.length > maxStoredRuns) runs.length = maxStoredRuns;
+    const dropped = runs.splice(maxStoredRuns);
     await persist(runs);
+    await Promise.all(dropped.map((old) => discardOriginal(old.id)));
   });
   return run;
 }
@@ -92,6 +98,7 @@ export async function deleteRun(id: string): Promise<boolean> {
     runs.splice(index, 1);
     removed = true;
     await persist(runs);
+    await discardOriginal(id);
   });
   return removed;
 }
@@ -103,8 +110,47 @@ export async function clearRuns(): Promise<number> {
     removedCount = runs.length;
     runs.length = 0;
     await persist(runs);
+    await rm(uploadsDirectory, { recursive: true, force: true }).catch(() => undefined);
   });
   return removedCount;
+}
+
+// ---------------------------------------------------------------------------
+// Uploaded originals
+
+/**
+ * Run ids are UUIDs the server made, but a path is built from one here, so
+ * anything else is refused rather than trusted.
+ */
+function originalPath(runId: string): string {
+  if (!/^[0-9a-f-]{36}$/i.test(runId)) throw new Error(`Not a run id: ${runId}`);
+  return join(uploadsDirectory, runId);
+}
+
+/** Keeps a copy of the uploaded file at `path` as the original of run `runId`. */
+export async function keepOriginal(runId: string, path: string): Promise<void> {
+  await mkdir(uploadsDirectory, { recursive: true });
+  // Copied, not renamed: the upload is in the system temporary directory,
+  // which may be on a different drive from the data directory.
+  await copyFile(path, originalPath(runId));
+}
+
+/** Where run `runId`'s uploaded original is kept, or null if it is not. */
+export async function findOriginal(runId: string): Promise<string | null> {
+  try {
+    const path = originalPath(runId);
+    return (await stat(path)).isFile() ? path : null;
+  } catch {
+    return null;
+  }
+}
+
+async function discardOriginal(runId: string): Promise<void> {
+  try {
+    await rm(originalPath(runId), { force: true });
+  } catch {
+    // Nothing kept, or nothing that could be: either way there is nothing to remove.
+  }
 }
 
 export function getHistoryFilePath(): string {

@@ -97,8 +97,8 @@ export function UploadPanel({ onCompleted }: { onCompleted?: (runId: string) => 
       {uploadError ? <ErrorNotice message={uploadError} /> : null}
 
       <p className="card__note">
-        Your file is compressed on the server and deleted as soon as it has been measured. Only
-        the resulting numbers are stored.
+        Your file is compressed on the server and kept with its result, so you can download it
+        compressed later. Deleting the result from the History page deletes the file too.
       </p>
     </div>
   );

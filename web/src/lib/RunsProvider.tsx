@@ -5,11 +5,6 @@
 // of the six pages and they must all agree. A run only ever enters this state
 // by coming back from the API, which is what keeps the dashboard free of any
 // invented data.
-//
-// Uploaded files are deleted by the server once measured, so the browser keeps
-// the File objects from this visit, keyed by run id. That is what lets the
-// Results page offer a compressed download of an upload without asking for the
-// file again. They live in memory only and are gone after a reload.
 
 import {
   createContext,
@@ -17,7 +12,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -50,8 +44,6 @@ interface RunsState {
   upload: (file: File) => Promise<CompressionRun | null>;
   /** Generates a built-in sample on the server and measures it like an upload. */
   compressSample: (id: SampleId, displayName: string) => Promise<CompressionRun | null>;
-  /** The file behind an upload made in this visit, if the browser still has it. */
-  getUploadedFile: (runId: string) => File | undefined;
   removeRun: (id: string) => Promise<void>;
   removeAllRuns: () => Promise<void>;
   setActiveRunId: (id: string | null) => void;
@@ -76,7 +68,6 @@ export function RunsProvider({ children }: { children: ReactNode }) {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadingFileName, setUploadingFileName] = useState<string | null>(null);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
-  const uploadedFiles = useRef(new Map<string, File>());
 
   const refresh = useCallback(async () => {
     try {
@@ -122,11 +113,7 @@ export function RunsProvider({ children }: { children: ReactNode }) {
   );
 
   const upload = useCallback(
-    async (file: File) => {
-      const run = await measure(file.name, () => compressFile(file));
-      if (run) uploadedFiles.current.set(run.id, file);
-      return run;
-    },
+    (file: File) => measure(file.name, () => compressFile(file)),
     [measure],
   );
 
@@ -134,8 +121,6 @@ export function RunsProvider({ children }: { children: ReactNode }) {
     (id: SampleId, displayName: string) => measure(displayName, () => compressSampleRequest(id)),
     [measure],
   );
-
-  const getUploadedFile = useCallback((runId: string) => uploadedFiles.current.get(runId), []);
 
   const removeRun = useCallback(async (id: string) => {
     await deleteRunRequest(id);
@@ -164,7 +149,6 @@ export function RunsProvider({ children }: { children: ReactNode }) {
       activeRun,
       upload,
       compressSample,
-      getUploadedFile,
       removeRun,
       removeAllRuns,
       setActiveRunId,
@@ -182,7 +166,6 @@ export function RunsProvider({ children }: { children: ReactNode }) {
     activeRunId,
     upload,
     compressSample,
-    getUploadedFile,
     removeRun,
     removeAllRuns,
     refresh,

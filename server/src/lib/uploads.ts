@@ -2,7 +2,8 @@
 //
 // Uploads go to the system temporary directory under a random name, never
 // the client's own file name, and every handler deletes its file when it is
-// done, so nothing a user uploads outlives the request that carried it.
+// done. The one thing that outlives the request is the copy POST /api/compress
+// keeps with the run it creates; see lib/store.ts.
 
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';

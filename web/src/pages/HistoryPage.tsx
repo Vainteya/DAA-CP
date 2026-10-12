@@ -62,8 +62,9 @@ export function HistoryPage() {
       <header className="page__header">
         <h1>History</h1>
         <p className="page__lede">
-          Every file you have put through the engine, newest first. Only the measurements are
-          kept; the files themselves were deleted as soon as they had been compressed.
+          Every file you have put through the engine, newest first. Each uploaded file is kept
+          with its result so it can be downloaded compressed later; deleting a result deletes
+          its file too.
         </p>
       </header>
 

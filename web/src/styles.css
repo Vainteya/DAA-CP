@@ -1141,6 +1141,16 @@ tbody tr:last-child td {
   margin-top: 2px;
 }
 
+/* A notice with a follow-up action at its end; the button wraps under on narrow screens. */
+.notice--action {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.notice--action > span:nth-child(2) {
+  flex: 1 1 240px;
+}
+
 /* ---------- Empty state ---------- */
 
 .empty {

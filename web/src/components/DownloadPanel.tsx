@@ -6,19 +6,21 @@
 // nothing else to go on. It is produced by running the engine again when the
 // button is pressed; nothing is cached from the measurement.
 //
-// Uploaded files are not kept on the server, so for an upload the browser
-// sends the file again. It still has it if the upload happened in this visit;
-// after a reload it asks for the file, and checks it is the same size before
-// using it.
+// The server has the bytes of every run it can compress again: an upload's
+// original is kept with its run, and a sample regenerates from its seed. Runs
+// uploaded before originals were kept are the exception; for those the browser
+// asks for the file, checks it is the same size, and sends it itself.
+//
+// Once saved, the .clab file can be handed straight to the Restore page.
 
 import { useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 import { getAlgorithmColour, inAlgorithmOrder } from '../lib/algorithms';
 import { ApiError, archiveFile, archiveRun, saveBlob, sampleFileUrl } from '../lib/api';
 import { baseName, csvBlob, runToCsv } from '../lib/exportCsv';
 import { formatBytes } from '../lib/format';
-import { useRuns } from '../lib/RunsProvider';
+import { handArchiveToRestore } from '../lib/restoreHandoff';
 import type { AlgorithmId, CompressionRun } from '../lib/types';
 import { ErrorNotice } from './EmptyState';
 
@@ -34,27 +36,25 @@ function describe(failure: unknown): string {
 }
 
 export function DownloadPanel({ run }: { run: CompressionRun }) {
-  const { getUploadedFile } = useRuns();
+  const navigate = useNavigate();
   const [busy, setBusy] = useState<AlgorithmId | 'pdf' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [saved, setSaved] = useState<File | null>(null);
   const [reselected, setReselected] = useState<File | null>(null);
   const pendingMethod = useRef<AlgorithmId | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const isSample = run.source?.kind === 'sample';
-  const localFile = getUploadedFile(run.id) ?? reselected;
+  const onServer =
+    run.source?.kind === 'sample' || (run.source?.kind === 'upload' && run.source.kept === true);
 
   async function downloadWith(method: AlgorithmId, file: File | null) {
     setBusy(method);
     setError(null);
-    setNotice(null);
+    setSaved(null);
     try {
-      const archive = isSample ? await archiveRun(run, method) : await archiveFile(file!, method);
+      const archive = onServer ? await archiveRun(run, method) : await archiveFile(file!, method);
       saveBlob(archive.blob, archive.fileName);
-      setNotice(
-        `Saved ${archive.fileName} (${formatBytes(archive.blob.size)}). Open it on the Restore page to get the original back.`,
-      );
+      setSaved(new File([archive.blob], archive.fileName, { type: archive.blob.type }));
     } catch (failure) {
       setError(describe(failure));
     } finally {
@@ -62,9 +62,15 @@ export function DownloadPanel({ run }: { run: CompressionRun }) {
     }
   }
 
+  function openInRestore() {
+    if (!saved) return;
+    handArchiveToRestore(saved);
+    navigate('/restore');
+  }
+
   function requestDownload(method: AlgorithmId) {
-    if (isSample || localFile) {
-      void downloadWith(method, localFile);
+    if (onServer || reselected) {
+      void downloadWith(method, reselected);
       return;
     }
     pendingMethod.current = method;
@@ -108,8 +114,12 @@ export function DownloadPanel({ run }: { run: CompressionRun }) {
           Pick a method to download this file compressed by it. The download is a self-contained
           .clab file: it records which method made it and a checksum of the original, so the{' '}
           <Link to="/restore">Restore page</Link> can turn it back into exactly this file.
-          {isSample ? null : localFile ? null : (
-            <> The server does not keep uploads, so you will be asked to choose the file again.</>
+          {onServer || reselected ? null : (
+            <>
+              {' '}
+              This result was measured before uploaded files were kept on the server, so you will
+              be asked to choose the file again.
+            </>
           )}
         </p>
       </div>
@@ -187,12 +197,18 @@ export function DownloadPanel({ run }: { run: CompressionRun }) {
         ) : null}
       </div>
 
-      {notice ? (
-        <div className="notice notice--info" role="status">
+      {saved ? (
+        <div className="notice notice--info notice--action" role="status">
           <span className="notice__icon" aria-hidden="true">
             i
           </span>
-          <span>{notice}</span>
+          <span>
+            Saved {saved.name} ({formatBytes(saved.size)}) to your downloads. Open it on the
+            Restore page to get the original back.
+          </span>
+          <button type="button" className="button button--small" onClick={openInRestore}>
+            Restore it now
+          </button>
         </div>
       ) : null}
       {error ? <ErrorNotice message={error} /> : null}

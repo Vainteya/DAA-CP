@@ -58,8 +58,10 @@ Error responses carry a `error` field written for a reader, not a log:
 { "error": "That file is empty, so there is nothing to compress. Try a file with content in it." }
 ```
 
-The uploaded file is deleted as soon as it has been measured, before the response is sent. Only
-the measurements are stored.
+A copy of the uploaded file is kept with the run, in `DATA_DIR/uploads/<run id>`, so its compressed
+file can be downloaded later with `POST /api/runs/:id/archive`. The run's `source` is
+`{ "kind": "upload", "kept": true }`. The copy is deleted along with its run: by
+`DELETE /api/runs/:id`, by `DELETE /api/runs`, or when the run drops off the end of the history.
 
 ---
 
@@ -77,11 +79,12 @@ One run, or `404` if it is not in the history.
 
 ## `DELETE /api/runs/:id`
 
-Removes one run. `204` on success, `404` if there was nothing to remove.
+Removes one run, and the uploaded file kept with it. `204` on success, `404` if there was nothing
+to remove.
 
 ## `DELETE /api/runs`
 
-Clears the history.
+Clears the history, and every uploaded file kept with it.
 
 ```json
 { "removedCount": 12 }
@@ -219,8 +222,10 @@ are accepted.
 
 ### `POST /api/runs/:id/archive?method=`
 
-The same for a sample run, whose bytes the server can regenerate. Uploads are not kept, so for an
-upload run this is `409` and the dashboard sends the file to `POST /api/archive` instead.
+The same for a run in the history, with no file sent: an upload is compressed from the copy kept
+with its run, and a sample is regenerated from its seed. Runs uploaded before uploads were kept have
+no copy, so for those this is `409` and the dashboard asks for the file and sends it to
+`POST /api/archive` instead.
 
 ### `POST /api/restore`
 

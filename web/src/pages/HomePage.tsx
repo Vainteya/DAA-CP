@@ -97,8 +97,8 @@ export function HomePage() {
         </div>
         <ol className="steps">
           <li>
-            You upload a file. It is sent to a small API server and never kept: it is deleted as
-            soon as it has been measured.
+            You upload a file. It is sent to a small API server, which keeps it with its result
+            so you can download it compressed later, until you delete that result.
           </li>
           <li>
             The server runs it through a compression engine written in C++, which implements all

@@ -45,9 +45,10 @@ generated on the server and run through the engine every time it is chosen; the 
 new bytes every time.
 
 **Download and restore.** Any result can be downloaded as a compressed `.clab` file, which
-records the method, the original name and a CRC-32 of the original. The Restore page turns it
-back into the original, verifies the checksum, and can compare the result byte for byte with
-the original file.
+records the method, the original name and a CRC-32 of the original, at any time later and without
+choosing the file again. The Restore page turns it back into the original, verifies the checksum,
+and can compare the result byte for byte with the original file. A file just downloaded can be
+sent straight to the Restore page with one click.
 
 **Export.** Results and the history export as CSV, and a single result exports as a PDF
 report with tables and a chart.
@@ -141,8 +142,9 @@ algorithms can be exercised from a terminal without starting a server:
 ```
 
 The API server shells out to `analyze`, ranks what comes back, saves the run, and returns it.
-Uploaded files are deleted as soon as they have been measured; only the resulting numbers are
-stored, in `server/data/history.json`.
+The numbers are stored in `server/data/history.json`, and a copy of each uploaded file in
+`server/data/uploads/`, so a result's compressed file can be downloaded later. Deleting a run, or
+clearing the history, deletes its file too.
 
 See [docs/API.md](docs/API.md) for the endpoints and [docs/ALGORITHMS.md](docs/ALGORITHMS.md)
 for the file formats and implementation notes.
@@ -211,8 +213,8 @@ The defaults need no configuration. These environment variables change them:
 |---|---|---|
 | `PORT` | `4000` | Port the API listens on |
 | `MAX_UPLOAD_BYTES` | `20971520` (20 MB) | Largest file accepted |
-| `MAX_HISTORY` | `200` | Runs kept before the oldest are dropped |
-| `DATA_DIR` | `server/data` | Where the history file is written |
+| `MAX_HISTORY` | `200` | Runs kept before the oldest, and their uploaded files, are dropped |
+| `DATA_DIR` | `server/data` | Where the history and the kept uploads are written |
 | `ENGINE_TIMEOUT_MS` | `120000` | How long one analysis may take |
 | `MAX_RESTORE_BYTES` | `67108864` (64 MB) | Largest file a `.clab` restore may produce |
 

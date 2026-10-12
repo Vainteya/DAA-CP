@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -214,12 +214,52 @@ describe('built-in samples', () => {
     for (const id of METHODS) assert.ok(ratio(compressed, id) < 1.02, `${id} should gain almost nothing on gzip output`);
   });
 
-  test('an upload cannot be re-downloaded from the server, because it was not kept', async () => {
+});
+
+describe('downloading an upload later', () => {
+  async function uploadRun(contents, fileName) {
     const form = new FormData();
-    form.set('file', new Blob(['uploaded once '.repeat(20)]), 'upload.txt');
-    const run = await (await fetch(`${baseUrl}/api/compress`, { method: 'POST', body: form })).json();
-    const response = await fetch(`${baseUrl}/api/runs/${run.id}/archive?method=lz77`, { method: 'POST' });
+    form.set('file', new Blob([contents]), fileName);
+    const response = await fetch(`${baseUrl}/api/compress`, { method: 'POST', body: form });
+    assert.equal(response.status, 201);
+    return response.json();
+  }
+
+  const downloadArchive = (run, method) =>
+    fetch(`${baseUrl}/api/runs/${run.id}/archive?method=${method}`, { method: 'POST' });
+
+  test('every method downloads from the run alone, without sending the file again, and restores exactly', async () => {
+    const contents = Buffer.from('uploaded once, downloaded later. '.repeat(300));
+    const run = await uploadRun(contents, 'later.txt');
+    assert.deepEqual(run.source, { kind: 'upload', kept: true });
+
+    for (const method of METHODS) {
+      const download = await downloadArchive(run, method);
+      assert.equal(download.status, 200, `${method}: the upload should download from its run`);
+      assert.ok(download.headers.get('content-disposition').includes(`later.txt.${method}.clab`));
+      const packed = await bytes(download);
+      const restored = await restore(packed);
+      assert.equal(restored.status, 200);
+      assert.equal(decodeURIComponent(restored.headers.get('x-clab-original-name')), 'later.txt');
+      assert.ok((await bytes(restored)).equals(contents), `${method} download of an upload did not restore exactly`);
+    }
+  });
+
+  test('the kept file goes when its run is deleted', async () => {
+    const run = await uploadRun('delete me with my run '.repeat(40), 'gone.txt');
+    await stat(join(temporaryDataDirectory, 'uploads', run.id));
+    assert.equal((await fetch(`${baseUrl}/api/runs/${run.id}`, { method: 'DELETE' })).status, 204);
+    await assert.rejects(stat(join(temporaryDataDirectory, 'uploads', run.id)));
+    assert.equal((await downloadArchive(run, 'huffman')).status, 404);
+  });
+
+  test('a run whose file is not on the server asks for the file again', async () => {
+    const run = await uploadRun('measured before uploads were kept '.repeat(40), 'old.txt');
+    // What a run saved before uploads were kept looks like from the server's side.
+    await rm(join(temporaryDataDirectory, 'uploads', run.id));
+    const response = await downloadArchive(run, 'lz77');
     assert.equal(response.status, 409);
+    assert.match((await response.json()).error, /Choose the same file again/);
   });
 });
 

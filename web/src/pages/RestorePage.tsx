@@ -5,14 +5,18 @@
 // or fails with the reason. This page then lets you prove it independently:
 // it computes a SHA-256 of the restored bytes in the browser, and can compare
 // them byte for byte with the original file if you have it.
+//
+// A file can be chosen here, or handed over from the Results page right after
+// it was downloaded, in which case it is restored as soon as the page opens.
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { ErrorNotice } from '../components/EmptyState';
 import { getAlgorithmColour, getAlgorithmName } from '../lib/algorithms';
 import { ApiError, restoreArchive, saveBlob, type RestoredFile } from '../lib/api';
 import { formatBytes, formatNumber, formatRatio } from '../lib/format';
+import { takeHandedArchive } from '../lib/restoreHandoff';
 import { useRuns } from '../lib/RunsProvider';
 
 async function sha256Hex(data: ArrayBuffer): Promise<string | null> {
@@ -66,6 +70,12 @@ export function RestorePage() {
       if (archiveInput.current) archiveInput.current.value = '';
     }
   }
+
+  useEffect(() => {
+    const handed = takeHandedArchive();
+    if (handed) void restore(handed);
+    // Only on arrival: the handed-over file is taken once.
+  }, []);
 
   async function compareWith(file: File | undefined) {
     if (!file || !restored) return;

@@ -1,4 +1,4 @@
-// Fixed facts about the three algorithms: display name, colour and the
+// Fixed facts about the four methods: display name, colour and the
 // educational material shown on the Algorithms and Comparison pages.
 //
 // Nothing here is a measurement. Every number the dashboard shows about a
@@ -27,7 +27,14 @@ export interface AlgorithmProfile {
   implementationNotes: string[];
 }
 
-export const ALGORITHM_ORDER: AlgorithmId[] = ['huffman', 'lzw', 'lz77'];
+export const ALGORITHM_ORDER: AlgorithmId[] = ['huffman', 'lzw', 'lz77', 'hybrid'];
+
+/**
+ * The three single-stage algorithms. Some charts show only these: the hybrid
+ * is a combination of two of them, and a fourth colour on the busiest charts
+ * would make the series hard to tell apart.
+ */
+export const CLASSIC_ALGORITHMS: AlgorithmId[] = ['huffman', 'lzw', 'lz77'];
 
 export const ALGORITHM_PROFILES: Record<AlgorithmId, AlgorithmProfile> = {
   huffman: {
@@ -112,7 +119,7 @@ export const ALGORITHM_PROFILES: Record<AlgorithmId, AlgorithmProfile> = {
       'A one-bit flag before each token says which of the two follows.',
     ],
     strengths: [
-      'Usually the best ratio of the three on text, source code and other naturally repetitive data.',
+      'Usually the best ratio of the three single-stage algorithms on text, source code and other naturally repetitive data.',
       'A single token can stand in for hundreds of bytes, so long runs collapse almost to nothing.',
       'Decompression is very fast: it only copies bytes, with no dictionary or tree to maintain.',
       'This is the family behind ZIP, gzip and PNG, which is why it is the one to beat.',
@@ -130,8 +137,41 @@ export const ALGORITHM_PROFILES: Record<AlgorithmId, AlgorithmProfile> = {
       'Matches are found through a hash table over three-byte sequences, with the search cut off after 128 candidates so a highly repetitive file cannot make compression quadratic.',
     ],
   },
+  hybrid: {
+    id: 'hybrid',
+    name: 'LZ77 + Huffman',
+    colourVariable: '--series-hybrid',
+    tagline: 'Finds the repeats with LZ77, then Huffman-codes what is left.',
+    family: 'Two-stage: dictionary coding, then entropy coding',
+    published: 'Katz, 1993 (DEFLATE), from the two algorithms above',
+    exploits: 'Repetition first, then the uneven frequency of what remains.',
+    howItWorks: [
+      'Run LZ77 exactly as above. Its output is a list of tokens: literal bytes and (distance, length) references.',
+      'Plain LZ77 writes every literal in 9 bits and every match in 24, however common it is. That fixed width is the waste the second stage removes.',
+      'Count how often each literal byte and each match length occurs, and build one Huffman tree over them (512 symbols). Build a second tree over match distances, grouped into 30 ranges.',
+      'Write both trees, then each token using its Huffman code. A distance is written as its range’s code plus a few raw bits for the exact value inside the range.',
+      'The decoder reads the trees, decodes the tokens and copies bytes, just as the LZ77 decoder does.',
+    ],
+    strengths: [
+      'Usually the best ratio of the four on text and logs, because each stage removes a kind of redundancy the other cannot see.',
+      'Common literals and short matches get short codes, which is exactly where plain LZ77 spends most of its bits.',
+      'This is the design inside ZIP, gzip and PNG, so it shows why those tools chain two stages rather than picking one.',
+    ],
+    limitations: [
+      'Two trees must be stored, a few hundred bytes. On a very short file that overhead can make it lose to plain LZ77 or Huffman.',
+      'Inherits LZ77’s 32 KB window, so repetition further back is still invisible. LZW, whose dictionary keeps growing, can beat it on long, highly regular text.',
+      'On random or already-compressed data there is nothing for either stage to remove, and it ends up slightly larger, like the others.',
+    ],
+    timeComplexity: 'O(n) — the LZ77 pass, plus one more pass over its tokens',
+    spaceComplexity: 'O(n) — the LZ77 stage’s output and its token list',
+    implementationNotes: [
+      'Stage 1 is this project’s LZ77 encoder, unchanged. Its tokens are read back out of the stream it wrote, so the hybrid always sees exactly what plain LZ77 produced.',
+      'Literals and match lengths share one alphabet, as in DEFLATE, so a single code tells the decoder both whether a match follows and how long it is. That replaces LZ77’s separate flag bit.',
+      'Distances use DEFLATE’s grouping: 1 to 4 have a symbol each, and each power-of-two range beyond that is split into two, with the position inside the range sent as extra bits.',
+      'Unlike real DEFLATE, the trees are stored directly rather than as canonical code lengths, and the whole file is one block. Both cost a little ratio and keep the format easy to follow.',
+    ],
+  },
 };
-
 export function getProfile(id: AlgorithmId): AlgorithmProfile {
   return ALGORITHM_PROFILES[id];
 }

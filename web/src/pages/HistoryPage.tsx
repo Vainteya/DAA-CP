@@ -1,7 +1,8 @@
 // History: every file measured so far, with the trend across them.
 //
 // The history is stored on the server, so it survives a page reload and a
-// restart. Runs can be reopened, removed one at a time, or cleared entirely.
+// restart. Runs can be reopened, removed one at a time, cleared entirely, or
+// exported as CSV.
 
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -9,6 +10,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { EmptyState, ErrorNotice, LoadingState } from '../components/EmptyState';
 import { HistoryTrendChart } from '../components/HistoryTrendChart';
 import { ALGORITHM_ORDER, getAlgorithmColour, getAlgorithmName } from '../lib/algorithms';
+import { saveBlob } from '../lib/api';
+import { csvBlob, historyToCsv } from '../lib/exportCsv';
 import {
   formatBits,
   formatBytes,
@@ -69,7 +72,7 @@ export function HistoryPage() {
       {runs.length === 0 ? (
         <EmptyState
           title="Nothing measured yet"
-          body="Compress a file and it will appear here, along with a chart showing how the three algorithms compare across everything you have tried."
+          body="Compress a file and it will appear here, along with a chart showing how the algorithms compare across everything you have tried."
         />
       ) : (
         <div className="stack">
@@ -114,13 +117,22 @@ export function HistoryPage() {
                   </button>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  className="button button--quiet button--small"
-                  onClick={() => setConfirmingClear(true)}
-                >
-                  Clear history
-                </button>
+                <div className="pill-row">
+                  <button
+                    type="button"
+                    className="button button--quiet button--small"
+                    onClick={() => saveBlob(csvBlob(historyToCsv(runs)), 'compression-history.csv')}
+                  >
+                    Export as CSV
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--quiet button--small"
+                    onClick={() => setConfirmingClear(true)}
+                  >
+                    Clear history
+                  </button>
+                </div>
               )}
             </div>
 

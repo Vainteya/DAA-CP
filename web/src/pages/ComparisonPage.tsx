@@ -1,4 +1,4 @@
-// Algorithm Comparison: the three algorithms side by side, both as fixed
+// Algorithm Comparison: the algorithms side by side, both as fixed
 // properties and as what they actually achieved across every file measured.
 //
 // The top half is true whatever you upload. The bottom half is drawn entirely
@@ -14,6 +14,7 @@ import {
 import { ALGORITHM_ORDER, getAlgorithmColour, getProfile } from '../lib/algorithms';
 import { formatNumber, formatRatio, formatThroughput } from '../lib/format';
 import { useRuns } from '../lib/RunsProvider';
+import type { AlgorithmId, CompressionRun } from '../lib/types';
 
 function PropertiesTable() {
   const rows: Array<{ label: string; read: (id: (typeof ALGORITHM_ORDER)[number]) => string }> = [
@@ -100,9 +101,36 @@ function TradeOffs() {
   );
 }
 
+/**
+ * How often the hybrid beat both of its stages, counted from the runs, so the
+ * page states the record as it is, including the files where it lost.
+ */
+function describeHybridRecord(runs: CompressionRun[]): string {
+  let beatBoth = 0;
+  const lostTo: string[] = [];
+  for (const run of runs) {
+    const ratio = (id: AlgorithmId) =>
+      run.algorithms.find((result) => result.id === id)?.compressionRatio ?? 0;
+    if (ratio('hybrid') > Math.max(ratio('lz77'), ratio('huffman'))) {
+      beatBoth += 1;
+    } else {
+      lostTo.push(run.fileName);
+    }
+  }
+  const total = runs.length;
+  const record = `LZ77 + Huffman beat both of its stages on ${formatNumber(beatBoth)} of ${formatNumber(total)} ${total === 1 ? 'file' : 'files'}.`;
+  if (lostTo.length === 0) return record;
+  const names = [...new Set(lostTo)];
+  const examples = names.slice(0, 3).join(', ');
+  return `${record} It did not on ${examples}${names.length > 3 ? ' and others' : ''}. That usually means a short file, where the two stored trees cost more than they save, or random or already-compressed data, where neither stage has anything to remove.`;
+}
+
 export function ComparisonPage() {
   const { runs, loading } = useRuns();
   const summaries = summariseRuns(runs);
+  const hybridRuns = runs.filter((run) =>
+    run.algorithms.some((result) => result.id === 'hybrid' && !result.error),
+  );
 
   return (
     <div className="stack">
@@ -112,7 +140,8 @@ export function ComparisonPage() {
           All three algorithms are lossless and all three are fast, so the comparison is really
           about which kind of redundancy each one can see. Huffman looks at how often each byte
           value occurs and nothing else; LZW and LZ77 look for repeated sequences and ignore
-          byte frequencies entirely.
+          byte frequencies entirely. The fourth method, LZ77 + Huffman, chains two of them so
+          that both kinds are removed, which is how ZIP and gzip work.
         </p>
       </header>
 
@@ -158,12 +187,29 @@ export function ComparisonPage() {
               </p>
             </div>
 
+            {hybridRuns.length > 0 ? (
+              <div className="card">
+                <RatioVersusEntropyChart
+                  runs={hybridRuns}
+                  ids={['huffman', 'lz77', 'hybrid']}
+                  title="Does chaining the two stages pay off?"
+                  subtitle="The hybrid against the two algorithms it is made of, on the same files. Where its dots sit above both, each stage removed something the other could not. The ratio scale is logarithmic."
+                />
+                <p className="card__note" style={{ marginTop: 12 }}>
+                  {describeHybridRecord(hybridRuns)}
+                </p>
+              </div>
+            ) : null}
+
             <div className="card">
               <div className="card__header">
                 <h3>The same numbers as a table</h3>
                 <p className="card__note">
                   Averaged over the {formatNumber(runs.length)}{' '}
                   {runs.length === 1 ? 'file' : 'files'} in your history.
+                  {hybridRuns.length < runs.length
+                    ? ' Runs saved before LZ77 + Huffman was added have no result for it, so its row covers fewer files.'
+                    : ''}
                 </p>
               </div>
               <div className="table-wrap">
@@ -171,6 +217,9 @@ export function ComparisonPage() {
                   <thead>
                     <tr>
                       <th scope="col">Algorithm</th>
+                      <th scope="col" className="numeric">
+                        Files
+                      </th>
                       <th scope="col" className="numeric">
                         Average ratio
                       </th>
@@ -206,6 +255,7 @@ export function ComparisonPage() {
                             {summary.name}
                           </span>
                         </th>
+                        <td className="numeric">{formatNumber(summary.runs)}</td>
                         <td className="numeric">{formatRatio(summary.averageRatio)}</td>
                         <td className="numeric">{formatRatio(summary.bestRatio)}</td>
                         <td className="numeric">{formatRatio(summary.worstRatio)}</td>

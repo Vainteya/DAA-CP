@@ -3,7 +3,8 @@
 // These are what turn a ratio into an explanation: LZ77's match count says
 // whether the file actually repeated itself, Huffman's average code length
 // says how close it got to the entropy floor, and LZW's dictionary resets say
-// whether the file outgrew its 16-bit dictionary.
+// whether the file outgrew its 16-bit dictionary, and the hybrid's LZ77 stage
+// size against its final size says how much the Huffman stage added.
 
 import { getAlgorithmColour, inAlgorithmOrder } from '../lib/algorithms';
 import { formatBits, formatBytes, formatDetailValue, humaniseKey } from '../lib/format';
@@ -18,6 +19,25 @@ const COUNTER_NOTES: Record<string, string> = {
   literalTokens: 'Bytes with no usable match, written as-is for 9 bits each.',
   longestMatch: 'The longest repeat found inside the 32 KB window.',
 };
+
+/**
+ * The hybrid reports some of the same counters with a different meaning: its
+ * tokens are Huffman-coded rather than written at fixed widths.
+ */
+const HYBRID_COUNTER_NOTES: Record<string, string> = {
+  tokens: 'Tokens from the LZ77 stage, before Huffman coding.',
+  matchTokens: 'References found by the LZ77 stage, now with variable-length codes.',
+  literalTokens: 'Bytes with no usable match, now coded by frequency instead of 9 bits each.',
+  lz77StageBytes: 'Exactly what plain LZ77 produces. The gap to the compressed size is what Huffman added.',
+  literalLengthSymbols: 'Distinct literal bytes and match lengths, out of 512 possible.',
+  distanceSymbols: 'Distinct distance ranges used, out of 30.',
+  averageTokenBits: 'Plain LZ77 spends 9 bits on a literal and 24 on a match.',
+  headerBytes: 'The two stored Huffman trees, which is the overhead this method pays.',
+};
+
+function noteFor(result: AlgorithmResult, key: string): string | undefined {
+  return result.id === 'hybrid' ? HYBRID_COUNTER_NOTES[key] : COUNTER_NOTES[key];
+}
 
 export function AlgorithmDetails({
   results,
@@ -54,9 +74,9 @@ export function AlgorithmDetails({
                     <tr key={key}>
                       <th scope="row" style={{ whiteSpace: 'normal', fontWeight: 400 }}>
                         {humaniseKey(key)}
-                        {COUNTER_NOTES[key] ? (
+                        {noteFor(result, key) ? (
                           <div style={{ color: 'var(--text-muted)', fontSize: '0.78rem' }}>
-                            {COUNTER_NOTES[key]}
+                            {noteFor(result, key)}
                           </div>
                         ) : null}
                       </th>

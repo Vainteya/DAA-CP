@@ -66,7 +66,7 @@ export function AlgorithmsPage() {
       <header className="page__header">
         <h1>How the algorithms work</h1>
         <p className="page__lede">
-          All three are lossless: the output decompresses to exactly the bytes that went in, and
+          All of them are lossless: the output decompresses to exactly the bytes that went in, and
           this project checks that on every run rather than assuming it. What separates them is
           the kind of redundancy each one can detect.
         </p>
@@ -96,7 +96,8 @@ export function AlgorithmsPage() {
             Those two ideas are complementary, not competing, which is why real formats use
             both. gzip and PNG run LZ77 first to collapse repetition, then Huffman over the
             result to squeeze the references and leftover literals. This project runs the three
-            separately on purpose: the point is to see what each one contributes on its own.
+            separately, to see what each one contributes on its own, and then runs LZ77 followed
+            by Huffman as a fourth method, so you can see what chaining them adds.
           </p>
         </div>
       </section>
@@ -129,7 +130,7 @@ export function AlgorithmsPage() {
             The flip side is that no algorithm can compress every input. There are more possible
             files of a given size than there are shorter files to map them onto, so any lossless
             scheme must make some inputs larger. Uploading a JPEG or a ZIP file demonstrates it
-            directly: its bytes are already near-random, so all three algorithms add overhead
+            directly: its bytes are already near-random, so every algorithm adds overhead
             and give you back something slightly bigger than you started with.
           </p>
         </div>

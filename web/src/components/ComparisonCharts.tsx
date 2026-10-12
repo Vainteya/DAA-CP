@@ -23,7 +23,12 @@ import {
   ZAxis,
 } from 'recharts';
 
-import { ALGORITHM_ORDER, getAlgorithmColour, getAlgorithmName } from '../lib/algorithms';
+import {
+  ALGORITHM_ORDER,
+  CLASSIC_ALGORITHMS,
+  getAlgorithmColour,
+  getAlgorithmName,
+} from '../lib/algorithms';
 import { formatBits, formatBytes, formatNumber, formatRatio } from '../lib/format';
 import type { AlgorithmId, CompressionRun } from '../lib/types';
 import {
@@ -51,7 +56,11 @@ export interface AlgorithmSummary {
   expansions: number;
 }
 
-/** Collapses the history into one row per algorithm. */
+/**
+ * Collapses the history into one row per algorithm. Runs saved before the
+ * hybrid existed have no result for it, so each row counts only the runs that
+ * include that algorithm, and an algorithm with none is left out.
+ */
 export function summariseRuns(runs: CompressionRun[]): AlgorithmSummary[] {
   return ALGORITHM_ORDER.map((id) => {
     const results = runs
@@ -77,7 +86,7 @@ export function summariseRuns(runs: CompressionRun[]): AlgorithmSummary[] {
       averageThroughput: mean(throughputs),
       expansions: results.filter((result) => result.compressedBytes > result.originalBytes).length,
     };
-  });
+  }).filter((summary) => summary.runs > 0);
 }
 
 export function AverageRatioChart({ summaries }: { summaries: AlgorithmSummary[] }) {
@@ -231,9 +240,24 @@ interface ScatterPoint {
  * This is the chart that carries the course project's actual finding: ratios
  * fall towards 1x as entropy rises towards 8 bits per byte, and the dictionary
  * coders separate from Huffman exactly where a file repeats itself.
+ *
+ * It plots at most three algorithms at once. Dots from four series overlap too
+ * much for their colours to stay distinguishable, so the page draws the three
+ * classic algorithms on one copy and the hybrid against its two stages on
+ * another.
  */
-export function RatioVersusEntropyChart({ runs }: { runs: CompressionRun[] }) {
-  const series = ALGORITHM_ORDER.map((id) => ({
+export function RatioVersusEntropyChart({
+  runs,
+  ids = CLASSIC_ALGORITHMS,
+  title = 'Compression ratio against file entropy',
+  subtitle = 'Each dot is one file. Entropy is how unpredictable its bytes are: 8 bits per byte means no per-byte redundancy is left to exploit. The ratio scale is logarithmic, and the line marks break-even.',
+}: {
+  runs: CompressionRun[];
+  ids?: AlgorithmId[];
+  title?: string;
+  subtitle?: string;
+}) {
+  const series = ids.map((id) => ({
     id,
     name: getAlgorithmName(id),
     colour: getAlgorithmColour(id),
@@ -255,11 +279,7 @@ export function RatioVersusEntropyChart({ runs }: { runs: CompressionRun[] }) {
   const ratioAxis = ratioLogAxis(series.flatMap((entry) => entry.points.map((point) => point.ratio)));
 
   return (
-    <ChartFrame
-      title="Compression ratio against file entropy"
-      subtitle="Each dot is one file. Entropy is how unpredictable its bytes are: 8 bits per byte means no per-byte redundancy is left to exploit. The ratio scale is logarithmic, and the line marks break-even."
-      legend={<AlgorithmLegend ids={[...ALGORITHM_ORDER]} />}
-    >
+    <ChartFrame title={title} subtitle={subtitle} legend={<AlgorithmLegend ids={[...ids]} />}>
       <ResponsiveContainer width="100%" height={300}>
         <ScatterChart margin={{ top: 8, right: 14, bottom: 24, left: 4 }}>
           <CartesianGrid stroke={CHART_GRID} />

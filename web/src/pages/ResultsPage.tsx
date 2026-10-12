@@ -10,6 +10,7 @@ import { Link, useParams } from 'react-router-dom';
 
 import { AlgorithmDetails } from '../components/AlgorithmDetails';
 import { ByteHistogram } from '../components/ByteHistogram';
+import { DownloadPanel } from '../components/DownloadPanel';
 import { EmptyState, ErrorNotice, LoadingState } from '../components/EmptyState';
 import { ResultsTable } from '../components/ResultsTable';
 import { ScoreBreakdown } from '../components/ScoreBreakdown';
@@ -113,7 +114,7 @@ export function ResultsPage() {
     return (
       <EmptyState
         title="No results yet"
-        body="Upload a file and all three algorithms will run on it. Nothing on this page is pre-filled, so there is nothing to show until then."
+        body="Upload a file, or pick one of the built-in samples, and every algorithm will run on it. Nothing on this page is pre-filled, so there is nothing to show until then."
       />
     );
   }
@@ -158,6 +159,10 @@ export function ResultsPage() {
       </div>
 
       <div className="card">
+        <DownloadPanel run={run} />
+      </div>
+
+      <div className="card">
         <ScoreBreakdown verdict={run.verdict} />
       </div>
 
@@ -166,7 +171,7 @@ export function ResultsPage() {
           <h2>Why this file behaved the way it did</h2>
           <p className="card__note">
             The distribution of byte values is what Huffman works on, and how much the file
-            repeats itself is what LZW and LZ77 work on.
+            repeats itself is what LZW and LZ77 work on. LZ77 + Huffman works on both.
           </p>
         </div>
         <ByteHistogram profile={run.file} />

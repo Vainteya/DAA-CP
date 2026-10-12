@@ -23,6 +23,12 @@ add_executable(compression-engine
   src/huffman.cpp
   src/lzw.cpp
   src/lz77.cpp
+  src/hybrid.cpp
+  src/registry.cpp
+  src/archive.cpp
+  src/generate.cpp
+  src/benchmark.cpp
+  src/trace.cpp
 )
 
 target_include_directories(compression-engine PRIVATE include)

@@ -45,7 +45,7 @@ struct AlgorithmMeasurement {
 
 FileProfile profileBuffer(const std::vector<uint8_t>& input);
 
-// Runs one codec end to end. `id` is one of "huffman", "lzw", "lz77".
+// Runs one codec end to end. `id` is one of "huffman", "lzw", "lz77", "hybrid".
 AlgorithmMeasurement measureAlgorithm(const std::string& id, const std::vector<uint8_t>& input);
 
 const std::vector<std::string>& algorithmIds();

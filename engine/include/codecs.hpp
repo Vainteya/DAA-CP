@@ -1,4 +1,5 @@
-// Public interface of the three lossless codecs compared by this project.
+// Public interface of the lossless codecs compared by this project: the three
+// classic ones, and a hybrid that chains two of them.
 //
 // Every codec exposes the same shape: compress a byte buffer, decompress a
 // byte buffer, and optionally report statistics that are interesting to look
@@ -8,6 +9,7 @@
 // pass over the data, so collecting them does not distort the timings.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -38,6 +40,24 @@ struct Lz77Stats {
     size_t windowBytes = 0;
 };
 
+struct HybridStats {
+    size_t tokens = 0;
+    size_t matchTokens = 0;
+    size_t literalTokens = 0;
+    size_t lz77StageBytes = 0;       // What LZ77 alone produced, before Huffman coding it.
+    size_t literalLengthSymbols = 0;  // Distinct literal/length symbols the Huffman stage saw.
+    size_t distanceSymbols = 0;       // Distinct distance-bucket symbols.
+    double averageTokenBits = 0.0;    // Payload bits per token, against LZ77's fixed 9 or 24.
+    size_t headerBytes = 0;           // Container prologue plus both serialised trees.
+};
+
+/** One LZ77 token as it appears in an LZ77 stream: a literal when `length` is 0. */
+struct Lz77Token {
+    uint16_t distance = 0;
+    uint16_t length = 0;
+    uint8_t literal = 0;
+};
+
 std::vector<uint8_t> huffmanCompress(const std::vector<uint8_t>& input, HuffmanStats* stats = nullptr);
 std::vector<uint8_t> huffmanDecompress(const std::vector<uint8_t>& input);
 
@@ -46,5 +66,20 @@ std::vector<uint8_t> lzwDecompress(const std::vector<uint8_t>& input);
 
 std::vector<uint8_t> lz77Compress(const std::vector<uint8_t>& input, Lz77Stats* stats = nullptr);
 std::vector<uint8_t> lz77Decompress(const std::vector<uint8_t>& input);
+
+// Reads the tokens back out of a stream lz77Compress wrote, without
+// reconstructing the data. The hybrid codec and the visualiser both use it, so
+// what they show is exactly what the LZ77 encoder decided, not a re-derivation.
+std::vector<Lz77Token> lz77ReadTokens(const std::vector<uint8_t>& compressed);
+
+// LZ77 followed by Huffman coding of its tokens: the idea behind DEFLATE, the
+// format inside ZIP, gzip and PNG.
+std::vector<uint8_t> hybridCompress(const std::vector<uint8_t>& input, HybridStats* stats = nullptr);
+std::vector<uint8_t> hybridDecompress(const std::vector<uint8_t>& input);
+
+// Builds the Huffman tree for a byte histogram exactly as huffmanCompress does
+// and returns how many nodes it made. Exists for the benchmark, which times
+// tree construction on its own against the size of the alphabet.
+size_t huffmanBuildTreeOnly(const std::array<uint64_t, 256>& frequencies);
 
 }  // namespace clab

@@ -183,4 +183,30 @@ std::vector<uint8_t> lz77Decompress(const std::vector<uint8_t>& input) {
     return output;
 }
 
+std::vector<Lz77Token> lz77ReadTokens(const std::vector<uint8_t>& compressed) {
+    const uint64_t originalSize = readHeader(compressed, kMagic);
+    std::vector<Lz77Token> tokens;
+    if (originalSize == 0) return tokens;
+
+    BitReader reader(compressed.data() + kHeaderBytes, compressed.size() - kHeaderBytes);
+    uint64_t covered = 0;
+    while (covered < originalSize) {
+        Lz77Token token;
+        if (reader.readBit()) {
+            token.literal = reader.readByte();
+            covered += 1;
+        } else {
+            token.distance = static_cast<uint16_t>(reader.readBits(kDistanceBits) + 1);
+            token.length = static_cast<uint16_t>(reader.readBits(kLengthBits) + kMinMatch);
+            if (token.distance > covered) {
+                throw std::runtime_error(
+                    "LZ77 stream points further back than the data decoded so far");
+            }
+            covered += token.length;
+        }
+        tokens.push_back(token);
+    }
+    return tokens;
+}
+
 }  // namespace clab

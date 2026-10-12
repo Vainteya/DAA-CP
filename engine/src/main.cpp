@@ -5,9 +5,16 @@
 // stderr if something went wrong. It is also usable on its own, which is the
 // quickest way to check a result the dashboard shows.
 //
-//   compression-engine analyze <file>                  measure all three codecs
+//   compression-engine analyze <file>                  measure every codec
 //   compression-engine compress <algo> <in> <out>      write a compressed file
 //   compression-engine decompress <algo> <in> <out>    restore a compressed file
+//   compression-engine pack <algo> <in> <out> [name]   write a self-contained .clab file
+//   compression-engine unpack <in> <out> [max-bytes]   restore a .clab file, checking its CRC
+//   compression-engine generate <kind> <bytes> <seed> <out>
+//                                                      write benchmark-style test data
+//   compression-engine benchmark <kind> <max-bytes> [algo...]
+//                                                      time every codec at doubling sizes
+//   compression-engine trace <algo> <file>             every step on a short input
 //   compression-engine selftest                        round-trip the codecs
 //   compression-engine version
 
@@ -21,12 +28,20 @@
 #include <vector>
 
 #include "analysis.hpp"
+#include "archive.hpp"
+#include "benchmark.hpp"
 #include "codecs.hpp"
+#include "generate.hpp"
 #include "json_writer.hpp"
+#include "registry.hpp"
+#include "trace.hpp"
 
 namespace {
 
-constexpr const char* kEngineVersion = "1.0.0";
+constexpr const char* kEngineVersion = "1.1.0";
+
+// Largest file `unpack` will restore unless told otherwise.
+constexpr uint64_t kDefaultRestoreLimit = 1ull << 30;
 
 std::vector<uint8_t> readFile(const std::string& path) {
     std::ifstream stream(path, std::ios::binary);
@@ -108,20 +123,35 @@ int runAnalyze(const std::string& path) {
     return 0;
 }
 
-std::vector<uint8_t> compressWith(const std::string& algorithm,
-                                  const std::vector<uint8_t>& input) {
-    if (algorithm == "huffman") return clab::huffmanCompress(input);
-    if (algorithm == "lzw") return clab::lzwCompress(input);
-    if (algorithm == "lz77") return clab::lz77Compress(input);
-    throw std::runtime_error("unknown algorithm: " + algorithm);
+using clab::compressWith;
+using clab::decompressWith;
+
+void printArchiveInfo(const clab::ArchiveInfo& info, bool verified) {
+    clab::JsonWriter json;
+    json.beginObject();
+    json.field("method", info.method);
+    json.field("originalName", info.originalName);
+    json.field("originalBytes", static_cast<unsigned long long>(info.originalBytes));
+    json.field("payloadBytes", static_cast<unsigned long long>(info.payloadBytes));
+    json.field("archiveBytes", static_cast<unsigned long long>(info.archiveBytes));
+    json.field("crc32", static_cast<unsigned long long>(info.crc32));
+    json.field("verified", verified);
+    json.endObject();
+    std::cout << json.str() << std::endl;
 }
 
-std::vector<uint8_t> decompressWith(const std::string& algorithm,
-                                    const std::vector<uint8_t>& input) {
-    if (algorithm == "huffman") return clab::huffmanDecompress(input);
-    if (algorithm == "lzw") return clab::lzwDecompress(input);
-    if (algorithm == "lz77") return clab::lz77Decompress(input);
-    throw std::runtime_error("unknown algorithm: " + algorithm);
+uint64_t parseCount(const std::string& text, const char* what) {
+    size_t consumed = 0;
+    unsigned long long value = 0;
+    try {
+        value = std::stoull(text, &consumed);
+    } catch (const std::exception&) {
+        consumed = 0;
+    }
+    if (consumed != text.size() || text.empty()) {
+        throw std::runtime_error(std::string(what) + " must be a whole number, got \"" + text + "\"");
+    }
+    return value;
 }
 
 // A deterministic pseudo-random generator, so a failing self-test can be
@@ -207,6 +237,63 @@ int runSelfTest() {
             }
         }
     }
+
+    // The downloadable format: every codec, packed and unpacked, with the
+    // checksum verified on the way back.
+    for (const auto& testCase : selfTestCases()) {
+        for (const std::string& algorithm : clab::algorithmIds()) {
+            try {
+                const std::vector<uint8_t> archive =
+                    clab::packArchive(algorithm, "case.bin", testCase.second, nullptr);
+                clab::ArchiveInfo info;
+                const std::vector<uint8_t> restored =
+                    clab::unpackArchive(archive, &info, kDefaultRestoreLimit);
+                if (restored != testCase.second || info.method != algorithm) {
+                    std::cout << "FAIL  archive " << algorithm << " / " << testCase.first << '\n';
+                    ++failures;
+                    continue;
+                }
+                std::cout << "ok    archive " << algorithm << " / " << testCase.first << '\n';
+            } catch (const std::exception& failure) {
+                std::cout << "FAIL  archive " << algorithm << " / " << testCase.first << ": "
+                          << failure.what() << '\n';
+                ++failures;
+            }
+        }
+    }
+
+    // A corrupted archive must be refused, not restored to the wrong bytes.
+    {
+        std::vector<uint8_t> original(5000);
+        for (size_t i = 0; i < original.size(); ++i) original[i] = static_cast<uint8_t>(i * 7);
+        std::vector<uint8_t> archive = clab::packArchive("hybrid", "x", original, nullptr);
+        archive[archive.size() / 2] ^= 0x10u;
+        bool refused = false;
+        try {
+            clab::unpackArchive(archive, nullptr, kDefaultRestoreLimit);
+        } catch (const std::exception&) {
+            refused = true;
+        }
+        std::cout << (refused ? "ok    " : "FAIL  ") << "corrupted archive is refused\n";
+        if (!refused) ++failures;
+    }
+
+    // Traces must reproduce the engine's own output bit for bit.
+    const std::vector<std::string> traceInputs = {
+        "ABRACADABRA", "A", "AB", "AAAAAAAAAAAAAAAAAAAAAAAA", "TOBEORNOTTOBEORTOBEORNOT",
+        "the quick brown fox jumps over the lazy dog", "abababababababab", "mississippi"};
+    for (const std::string& text : traceInputs) {
+        const std::vector<uint8_t> input(text.begin(), text.end());
+        for (const std::string& algorithm : {std::string("huffman"), std::string("lzw"), std::string("lz77")}) {
+            const std::string trace = clab::traceAlgorithm(algorithm, input);
+            const bool matches = trace.find("\"engineMatch\":true") != std::string::npos &&
+                                 trace.find("\"roundTrip\":true") != std::string::npos;
+            std::cout << (matches ? "ok    " : "FAIL  ") << "trace " << algorithm << " / \"" << text
+                      << "\"\n";
+            if (!matches) ++failures;
+        }
+    }
+
     if (failures == 0) {
         std::cout << "\nall round-trips passed\n";
         return 0;
@@ -218,8 +305,13 @@ int runSelfTest() {
 void printUsage() {
     std::cerr << "usage:\n"
               << "  compression-engine analyze <file>\n"
-              << "  compression-engine compress <huffman|lzw|lz77> <input> <output>\n"
-              << "  compression-engine decompress <huffman|lzw|lz77> <input> <output>\n"
+              << "  compression-engine compress <huffman|lzw|lz77|hybrid> <input> <output>\n"
+              << "  compression-engine decompress <huffman|lzw|lz77|hybrid> <input> <output>\n"
+              << "  compression-engine pack <algorithm> <input> <output.clab> [original-name]\n"
+              << "  compression-engine unpack <input.clab> <output> [max-bytes]\n"
+              << "  compression-engine generate <text|repetitive|random> <bytes> <seed> <output>\n"
+              << "  compression-engine benchmark <text|repetitive|random> <max-bytes> [algorithm...]\n"
+              << "  compression-engine trace <huffman|lzw|lz77> <input>\n"
               << "  compression-engine selftest\n"
               << "  compression-engine version\n";
 }
@@ -243,6 +335,38 @@ int main(int argc, char** argv) {
         }
         if (command == "decompress" && argc == 5) {
             writeFile(argv[4], decompressWith(argv[2], readFile(argv[3])));
+            return 0;
+        }
+        if (command == "pack" && (argc == 5 || argc == 6)) {
+            clab::ArchiveInfo info;
+            const std::string name = argc == 6 ? argv[5] : std::string("restored");
+            writeFile(argv[4], clab::packArchive(argv[2], name, readFile(argv[3]), &info));
+            printArchiveInfo(info, false);
+            return 0;
+        }
+        if (command == "unpack" && (argc == 4 || argc == 5)) {
+            const uint64_t limit = argc == 5 ? parseCount(argv[4], "max-bytes") : kDefaultRestoreLimit;
+            clab::ArchiveInfo info;
+            writeFile(argv[3], clab::unpackArchive(readFile(argv[2]), &info, limit));
+            printArchiveInfo(info, true);
+            return 0;
+        }
+        if (command == "generate" && argc == 6) {
+            writeFile(argv[5], clab::generateData(argv[2], static_cast<size_t>(parseCount(argv[3], "bytes")),
+                                                  parseCount(argv[4], "seed")));
+            return 0;
+        }
+        if (command == "benchmark" && argc >= 4) {
+            clab::BenchmarkOptions options;
+            options.dataKind = argv[2];
+            options.maxBytes = static_cast<size_t>(parseCount(argv[3], "max-bytes"));
+            for (int index = 4; index < argc; ++index) options.algorithms.push_back(argv[index]);
+            if (options.algorithms.empty()) options.algorithms = clab::algorithmIds();
+            clab::runBenchmark(options, std::cout);
+            return 0;
+        }
+        if (command == "trace" && argc == 4) {
+            std::cout << clab::traceAlgorithm(argv[2], readFile(argv[3])) << std::endl;
             return 0;
         }
         if (command == "selftest" && argc == 2) {

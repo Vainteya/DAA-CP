@@ -13,7 +13,7 @@
 // readable form and compiles a three-line test program to tell the two apart.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +25,19 @@ const outputDirectory = join(engineDirectory, 'bin');
 const isWindows = process.platform === 'win32';
 export const enginePath = join(outputDirectory, isWindows ? 'compression-engine.exe' : 'compression-engine');
 
-const sourceFiles = ['main.cpp', 'analysis.cpp', 'huffman.cpp', 'lzw.cpp', 'lz77.cpp'].map(
+const sourceFiles = [
+  'main.cpp',
+  'analysis.cpp',
+  'huffman.cpp',
+  'lzw.cpp',
+  'lz77.cpp',
+  'hybrid.cpp',
+  'registry.cpp',
+  'archive.cpp',
+  'generate.cpp',
+  'benchmark.cpp',
+  'trace.cpp',
+].map(
   (name) => join(engineDirectory, 'src', name),
 );
 
@@ -215,8 +227,25 @@ export function buildEngine({ quiet = false } = {}) {
   return enginePath;
 }
 
+/**
+ * True when the binary is missing or older than any engine source or header.
+ * After a `git pull` that changes the engine, the old binary would otherwise
+ * keep running and lack whatever the new sources added.
+ */
+export function engineIsStale() {
+  if (!existsSync(enginePath)) return true;
+  const builtAt = statSync(enginePath).mtimeMs;
+  for (const folder of ['src', 'include']) {
+    const directory = join(engineDirectory, folder);
+    for (const name of readdirSync(directory)) {
+      if (statSync(join(directory, name)).mtimeMs > builtAt) return true;
+    }
+  }
+  return false;
+}
+
 export function ensureEngine(options = {}) {
-  if (existsSync(enginePath)) return enginePath;
+  if (!engineIsStale()) return enginePath;
   return buildEngine(options);
 }
 
@@ -225,9 +254,15 @@ if (invokedDirectly) {
   // `npm install` runs this with --optional. A missing compiler then prints
   // instructions but does not fail the install, because everything except the
   // compression itself still works and the server retries the build on start.
+  // The server runs it with --if-stale, which does nothing when the binary is
+  // newer than every source file.
   const optional = process.argv.includes('--optional');
   try {
-    buildEngine();
+    if (process.argv.includes('--if-stale')) {
+      ensureEngine();
+    } else {
+      buildEngine();
+    }
   } catch (failure) {
     console.error(failure.message);
     process.exit(optional ? 0 : 1);

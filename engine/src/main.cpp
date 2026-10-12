@@ -11,9 +11,7 @@
 //   compression-engine pack <algo> <in> <out> [name]   write a self-contained .clab file
 //   compression-engine unpack <in> <out> [max-bytes]   restore a .clab file, checking its CRC
 //   compression-engine generate <kind> <bytes> <seed> <out>
-//                                                      write benchmark-style test data
-//   compression-engine benchmark <kind> <max-bytes> [algo...]
-//                                                      time every codec at doubling sizes
+//                                                      write test data for the samples
 //   compression-engine trace <algo> <file>             every step on a short input
 //   compression-engine selftest                        round-trip the codecs
 //   compression-engine version
@@ -29,7 +27,6 @@
 
 #include "analysis.hpp"
 #include "archive.hpp"
-#include "benchmark.hpp"
 #include "codecs.hpp"
 #include "generate.hpp"
 #include "json_writer.hpp"
@@ -310,7 +307,6 @@ void printUsage() {
               << "  compression-engine pack <algorithm> <input> <output.clab> [original-name]\n"
               << "  compression-engine unpack <input.clab> <output> [max-bytes]\n"
               << "  compression-engine generate <text|repetitive|random> <bytes> <seed> <output>\n"
-              << "  compression-engine benchmark <text|repetitive|random> <max-bytes> [algorithm...]\n"
               << "  compression-engine trace <huffman|lzw|lz77> <input>\n"
               << "  compression-engine selftest\n"
               << "  compression-engine version\n";
@@ -354,15 +350,6 @@ int main(int argc, char** argv) {
         if (command == "generate" && argc == 6) {
             writeFile(argv[5], clab::generateData(argv[2], static_cast<size_t>(parseCount(argv[3], "bytes")),
                                                   parseCount(argv[4], "seed")));
-            return 0;
-        }
-        if (command == "benchmark" && argc >= 4) {
-            clab::BenchmarkOptions options;
-            options.dataKind = argv[2];
-            options.maxBytes = static_cast<size_t>(parseCount(argv[3], "max-bytes"));
-            for (int index = 4; index < argc; ++index) options.algorithms.push_back(argv[index]);
-            if (options.algorithms.empty()) options.algorithms = clab::algorithmIds();
-            clab::runBenchmark(options, std::cout);
             return 0;
         }
         if (command == "trace" && argc == 4) {

@@ -1,10 +1,7 @@
-// Deterministic test data, shared by the benchmark and the sample files.
+// Deterministic test data for the built-in sample files.
 //
-// The benchmark needs the same *kind* of data at every size, so it generates
-// one buffer of the largest size and measures its prefixes: a 2 MB input is
-// the first 2 MB of the 8 MB one, never a different file. Generating rather
-// than tiling a fixed file matters for a compressor benchmark, because a
-// tiled file repeats itself exactly at the tile length and hands LZ77 and LZW
+// The data is generated rather than tiled from a fixed file, because a tiled
+// file repeats itself exactly at the tile length and hands LZ77 and LZW
 // matches that real data of that size would not contain.
 //
 // Every generator is seeded, so the same seed always produces the same bytes

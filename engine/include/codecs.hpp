@@ -9,7 +9,6 @@
 // pass over the data, so collecting them does not distort the timings.
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -76,10 +75,5 @@ std::vector<Lz77Token> lz77ReadTokens(const std::vector<uint8_t>& compressed);
 // format inside ZIP, gzip and PNG.
 std::vector<uint8_t> hybridCompress(const std::vector<uint8_t>& input, HybridStats* stats = nullptr);
 std::vector<uint8_t> hybridDecompress(const std::vector<uint8_t>& input);
-
-// Builds the Huffman tree for a byte histogram exactly as huffmanCompress does
-// and returns how many nodes it made. Exists for the benchmark, which times
-// tree construction on its own against the size of the alphabet.
-size_t huffmanBuildTreeOnly(const std::array<uint64_t, 256>& frequencies);
 
 }  // namespace clab

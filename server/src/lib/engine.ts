@@ -8,10 +8,9 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-import type { AlgorithmId, ArchiveInfo, BenchmarkDataKind, EngineReport } from './types.js';
+import type { AlgorithmId, ArchiveInfo, EngineReport, GeneratedDataKind } from './types.js';
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -162,9 +161,9 @@ export async function unpackFile(
   return parseJson<ArchiveInfo>(output, 'archive details');
 }
 
-/** Writes deterministic test data, the same generator the benchmark uses. */
+/** Writes deterministic test data, for the built-in samples. */
 export async function generateData(
-  kind: BenchmarkDataKind,
+  kind: GeneratedDataKind,
   bytes: number,
   seed: number,
   outputPath: string,
@@ -176,71 +175,4 @@ export async function generateData(
 export async function traceFile(algorithm: string, inputPath: string): Promise<unknown> {
   const output = await runEngine(['trace', algorithm, inputPath]);
   return parseJson<unknown>(output, 'a trace');
-}
-
-export interface BenchmarkProcess {
-  /** Resolves when the engine exits; rejects if it failed. */
-  finished: Promise<void>;
-  cancel: () => void;
-}
-
-/**
- * Starts a benchmark and calls `onEvent` with each line the engine prints as
- * it finishes a measurement. The engine is not under the analysis timeout,
- * because a full run up to 10 MB legitimately takes a minute or more on a
- * slower machine; `cancel` stops it.
- */
-export function startBenchmark(
-  kind: BenchmarkDataKind,
-  maxBytes: number,
-  algorithms: AlgorithmId[],
-  onEvent: (event: Record<string, unknown>) => void,
-): BenchmarkProcess {
-  if (!engineIsBuilt()) {
-    return { finished: Promise.reject(new EngineMissingError()), cancel: () => undefined };
-  }
-
-  const child = spawn(enginePath, ['benchmark', kind, String(maxBytes), ...algorithms], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let stderr = '';
-  let cancelled = false;
-  child.stderr.on('data', (chunk) => {
-    stderr += chunk;
-  });
-
-  const lines = createInterface({ input: child.stdout });
-  lines.on('line', (line) => {
-    if (!line.trim()) return;
-    try {
-      onEvent(JSON.parse(line) as Record<string, unknown>);
-    } catch {
-      // A partial line can only come from a crash, which the exit code reports.
-    }
-  });
-
-  const finished = new Promise<void>((resolve, reject) => {
-    child.on('error', (failure) =>
-      reject(new Error(`Could not start the compression engine: ${failure.message}`)),
-    );
-    child.on('close', (code) => {
-      lines.close();
-      if (cancelled) {
-        resolve();
-      } else if (code === 0) {
-        resolve();
-      } else {
-        const detail = stderr.trim().replace(/^error:\s*/, '') || `exit code ${code}`;
-        reject(new EngineCommandError(detail));
-      }
-    });
-  });
-
-  return {
-    finished,
-    cancel: () => {
-      cancelled = true;
-      child.kill('SIGKILL');
-    },
-  };
 }

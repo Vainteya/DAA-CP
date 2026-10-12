@@ -6,7 +6,7 @@
 // working.
 
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 
 import { AlgorithmDetails } from '../components/AlgorithmDetails';
 import { ByteHistogram } from '../components/ByteHistogram';
@@ -181,11 +181,6 @@ export function ResultsPage() {
         <h2>Inside each algorithm</h2>
         <AlgorithmDetails results={run.algorithms} profile={run.file} />
       </section>
-
-      <p className="card__note">
-        Want to see how this file compares with the others you have measured?{' '}
-        <Link to="/comparison">Open the comparison</Link>.
-      </p>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 // Fixed facts about the four methods: display name, colour and the
-// educational material shown on the Algorithms and Comparison pages.
+// educational material shown on the Results and How it works pages.
 //
 // Nothing here is a measurement. Every number the dashboard shows about a
 // *file* comes from the API; this module only holds what is true of the

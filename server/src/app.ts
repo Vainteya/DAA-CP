@@ -6,10 +6,15 @@ import { fileURLToPath } from 'node:url';
 
 import express, { type NextFunction, type Request, type Response } from 'express';
 
-import { engineIsBuilt, getEngineVersion } from './lib/engine.js';
+import { engineIsBuilt, getEngineVersion, REQUIRED_ENGINE_VERSION } from './lib/engine.js';
 import { RANKING_WEIGHTS } from './lib/ranking.js';
+import { ALGORITHM_IDS } from './lib/types.js';
+import { archiveRouter, maxRestoreBytes } from './routes/archive.js';
+import { benchmarksRouter } from './routes/benchmarks.js';
 import { compressRouter, maxUploadBytes } from './routes/compress.js';
 import { runsRouter } from './routes/runs.js';
+import { samplesRouter } from './routes/samples.js';
+import { MAX_TRACE_BYTES, traceRouter } from './routes/trace.js';
 
 const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const builtFrontend = join(repositoryRoot, 'web', 'dist');
@@ -25,17 +30,27 @@ export function createApp() {
   // the upload page can warn before a file is chosen rather than after.
   api.get('/health', async (_request: Request, response: Response) => {
     const built = engineIsBuilt();
+    const engineVersion = built ? await getEngineVersion().catch(() => null) : null;
+    // A binary left over from before an update lacks the newer commands.
+    const outdated = built && engineVersion !== REQUIRED_ENGINE_VERSION;
     response.json({
-      status: built ? 'ok' : 'engine-not-built',
+      status: !built ? 'engine-not-built' : outdated ? 'engine-outdated' : 'ok',
       engineBuilt: built,
-      engineVersion: built ? await getEngineVersion().catch(() => null) : null,
+      engineVersion,
+      requiredEngineVersion: REQUIRED_ENGINE_VERSION,
       maxUploadBytes,
-      algorithms: ['huffman', 'lzw', 'lz77'],
+      maxRestoreBytes,
+      maxTraceBytes: MAX_TRACE_BYTES,
+      algorithms: ALGORITHM_IDS,
       rankingWeights: RANKING_WEIGHTS,
     });
   });
 
   api.use(compressRouter);
+  api.use(samplesRouter);
+  api.use(archiveRouter);
+  api.use(benchmarksRouter);
+  api.use(traceRouter);
   api.use(runsRouter);
   app.use('/api', api);
 

@@ -142,3 +142,13 @@ test('still reports a win when only some algorithms enlarged the file', () => {
   assert.match(verdict.summary, /1\.60x smaller/);
   assert.match(verdict.summary, /LZW made the file larger/);
 });
+
+test('the summary counts however many methods ran, rather than assuming three', () => {
+  const verdict = rankAlgorithms([
+    result('huffman', { ratio: 0.99, throughput: 100, compressedBytes: 1010 }),
+    result('lzw', { ratio: 0.8, throughput: 50, compressedBytes: 1250 }),
+    result('lz77', { ratio: 0.9, throughput: 60, compressedBytes: 1111 }),
+    result('hybrid', { ratio: 0.98, throughput: 70, compressedBytes: 1020 }),
+  ]);
+  assert.match(verdict.summary, /every one of the four/);
+});

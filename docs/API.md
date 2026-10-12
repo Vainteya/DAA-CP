@@ -17,21 +17,25 @@ is chosen rather than after.
 {
   "status": "ok",
   "engineBuilt": true,
-  "engineVersion": "1.0.0",
+  "engineVersion": "1.1.0",
+  "requiredEngineVersion": "1.1.0",
   "maxUploadBytes": 20971520,
-  "algorithms": ["huffman", "lzw", "lz77"],
+  "maxRestoreBytes": 67108864,
+  "maxTraceBytes": 200,
+  "algorithms": ["huffman", "lzw", "lz77", "hybrid"],
   "rankingWeights": { "ratio": 0.7, "speed": 0.3 }
 }
 ```
 
-`status` is `engine-not-built` when the C++ binary is missing. Uploads will fail with `503`
+`status` is `engine-outdated` when the binary predates the server (restarting the server rebuilds
+it), and `engine-not-built` when the C++ binary is missing. Uploads will fail with `503`
 until `npm run build:engine` has been run.
 
 ---
 
 ## `POST /api/compress`
 
-Compresses an uploaded file with all three algorithms and saves the run.
+Compresses an uploaded file with all four methods and saves the run.
 
 Request: `multipart/form-data` with one field, `file`.
 
@@ -147,6 +151,7 @@ An algorithm that threw carries an `error` string instead of usable numbers, and
 | `huffman` | `distinctSymbols`, `shortestCodeBits`, `longestCodeBits`, `averageCodeBits`, `headerBytes` |
 | `lzw` | `codesEmitted`, `dictionaryEntries`, `widestCodeBits`, `dictionaryResets` |
 | `lz77` | `tokens`, `matchTokens`, `literalTokens`, `averageMatchLength`, `longestMatch`, `windowBytes` |
+| `hybrid` | `tokens`, `matchTokens`, `literalTokens`, `lz77StageBytes` (what plain LZ77 produced), `literalLengthSymbols`, `distanceSymbols`, `averageTokenBits`, `headerBytes` (the two stored trees) |
 
 ---
 
@@ -169,3 +174,116 @@ behaviour.
 
 If no algorithm round-tripped, all three are ranked anyway so the dashboard still shows
 something, and `summary` says the results cannot be trusted.
+
+---
+
+## Sample files
+
+### `GET /api/samples`
+
+The four built-in samples: `{ "samples": [{ id, name, fileName, description, expectation, approximateBytes, freshEachTime }] }`.
+`id` is `text`, `repetitive`, `random` or `compressed`.
+
+### `POST /api/samples/:id/compress`
+
+Generates the sample and measures it exactly as `POST /api/compress` measures an upload. Returns
+`201` with a run whose `source` is `{ "kind": "sample", "sampleId": "...", "seed": 123 }`. The
+random sample gets a new seed every time; the others always have the same bytes.
+
+### `GET /api/samples/:id/file?seed=`
+
+The sample's bytes. With the `seed` from a run's `source`, these are exactly the bytes that run
+measured.
+
+---
+
+## Compressed files
+
+A `.clab` file is one method's compressed output plus a header naming the method, the original
+file name and a CRC-32 of the original; see `docs/ALGORITHMS.md`. Responses that carry one, or
+restore one, describe it in headers:
+
+| Header | Meaning |
+|---|---|
+| `X-Clab-Method` | `huffman`, `lzw`, `lz77` or `hybrid` |
+| `X-Clab-Original-Bytes` | Size of the original |
+| `X-Clab-Archive-Bytes` | Size of the `.clab` file |
+| `X-Clab-Crc32` | CRC-32 of the original, as 8 hex digits |
+| `X-Clab-Verified` | Restore only: `true` once the restored bytes matched the CRC-32 |
+| `X-Clab-Original-Name` | Restore only: the stored file name, URI-encoded |
+
+### `POST /api/archive`
+
+`multipart/form-data` with `file` and `method`. Returns the `.clab` file as a download. Empty files
+are accepted.
+
+### `POST /api/runs/:id/archive?method=`
+
+The same for a sample run, whose bytes the server can regenerate. Uploads are not kept, so for an
+upload run this is `409` and the dashboard sends the file to `POST /api/archive` instead.
+
+### `POST /api/restore`
+
+`multipart/form-data` with `file`, a `.clab` file. Returns the original bytes, with the original
+name in `Content-Disposition`. A file that is not a `.clab` archive, is damaged, fails its CRC-32
+or would restore to more than `MAX_RESTORE_BYTES` is refused with `422` and the reason:
+
+```json
+{ "error": "That file could not be restored. The restored bytes do not match the checksum stored in the file, so it is corrupt." }
+```
+
+---
+
+## Complexity benchmark
+
+A benchmark runs as a background job, because a full run takes far longer than a request should.
+Only one runs at a time.
+
+### `POST /api/benchmarks`
+
+`{ "dataKind": "text" | "repetitive" | "random", "maxBytes": 10485760, "algorithms": [...] }`.
+`maxBytes` is 16 KB to 10 MB; `algorithms` defaults to all four. Returns `202` with the job, or
+`409` with `runningId` if another benchmark is running.
+
+### `GET /api/benchmarks/jobs/:id`
+
+The job: `status` (`running`, `finished`, `failed`, `cancelled`), `completedSteps` of
+`totalSteps`, the `points` measured so far and, once finished, `result`, the saved benchmark.
+
+### `GET /api/benchmarks/jobs/current`
+
+`{ "job": ... }`, the running job or `null`.
+
+### `DELETE /api/benchmarks/jobs/:id`
+
+Cancels a running job. `204`.
+
+### `GET /api/benchmarks`, `GET /api/benchmarks/:id`, `DELETE /api/benchmarks/:id`
+
+Saved results, newest first (the last 20 are kept), one result, or remove one.
+
+### Benchmark object
+
+| Field | Meaning |
+|---|---|
+| `sizes` | Input sizes measured, doubling from 1 KB, with the last step going to the maximum |
+| `points[]` | Per method and size: `bytes`, `compressedBytes`, `lossless`, and `compress` / `decompress` timings, each `{ medianUs, minUs, maxUs, trials, passesPerTrial }` in microseconds |
+| `treePoints[]` | Huffman tree construction alone: `symbols` (k), `nodes`, `build` timing |
+| `analysis[]` | Per method and direction: `theory`, `exponent` (log-log slope over the fitted range), `fits` (O(n), O(n log n), O(n²): `slope`, `intercept`, `rSquared`, `relativeError`), `bestModel`, `decisiveFit`, `classification`, `nanosecondsPerByte`, `perByteGrowth`, `nLogNPerByteGrowth`, `interpretation` |
+| `treeAnalysis` | The same for the tree build against k |
+
+---
+
+## `POST /api/trace`
+
+`{ "algorithm": "huffman" | "lzw" | "lz77", "text": "ABRACADABRA" }`, at most 200 bytes of UTF-8.
+Returns every step the engine took, plus `engineMatch` (the compressed stream rebuilt from the
+steps equals the encoder's own output, byte for byte) and `roundTrip` (decoding it gave the input
+back).
+
+- Huffman: `frequencies`, `merges[]` (the queue before each merge and the two nodes taken),
+  `nodes[]`, `root`, `codes[]`, `treeBits`, `payloadBits`.
+- LZW: `steps[]`, each with `action` (`start`, `extend`, `emit`, `finish`), the current match, and
+  for an emit the code written, its width and the dictionary entry added.
+- LZ77: `tokens[]`, each a literal or a match with its bit cost, plus `longestAvailable`: the
+  longest match a brute-force search of the window finds at that position.

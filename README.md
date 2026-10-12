@@ -4,12 +4,13 @@
 
 Design and Analysis of Algorithms course project · Vainteya Patole
 
-Upload a file and this application compresses it three times — once with Huffman coding, once
-with LZW, once with LZ77 — then reports what each one actually achieved: compressed size,
-compression ratio, space saved, time taken, and whether decompressing the output reproduced the
-original file byte for byte. It then says which algorithm won for that file, and why.
+Upload a file and this application compresses it four times — once with Huffman coding, once
+with LZW, once with LZ77, and once with LZ77 followed by Huffman coding (the combination inside
+ZIP and gzip) — then reports what each one actually achieved: compressed size, compression ratio,
+space saved, time taken, and whether decompressing the output reproduced the original file byte
+for byte. It then says which method won for that file, and why.
 
-All three algorithms are implemented from scratch in C++. No compression library is involved,
+All of it is implemented from scratch in C++. No compression library is involved,
 and no result anywhere in the application is a sample, a placeholder or an estimate: every
 number comes from compressing a file you chose.
 
@@ -29,18 +30,48 @@ real calls. Files small enough to finish in microseconds are repeated until the 
 meaningful, and the number of repetitions averaged is shown next to each timing.
 
 **An explained verdict.** After each run the application names the best algorithm for that file.
-Compression ratio and speed are each scored as a fraction of the best of the three and combined,
+Compression ratio and speed are each scored as a fraction of the best of the four and combined,
 weighting ratio 70% and speed 30%. The weights and the per-algorithm scores are shown on the
 Results page, so the recommendation can be checked rather than taken on trust.
 
-**Six pages.**
+**LZ77 + Huffman.** A fourth method runs this project's LZ77 encoder and then Huffman-codes its
+output, with separate trees for literals and match lengths and for match distances, as DEFLATE
+does. It goes everywhere the other three go, and its results are shown as they are: it usually
+wins on text and logs, and it loses on very short files and on data with nothing to remove.
+
+**One-click samples.** Four built-in files, one per kind of data that behaves differently:
+ordinary text, highly repetitive data, random data and already-compressed (gzip) data. Each is
+generated on the server and run through the engine every time it is chosen; the random one gets
+new bytes every time.
+
+**Download and restore.** Any result can be downloaded as a compressed `.clab` file, which
+records the method, the original name and a CRC-32 of the original. The Restore page turns it
+back into the original, verifies the checksum, and can compare the result byte for byte with
+the original file.
+
+**Export.** Results, the history and benchmarks export as CSV, and a single result or a
+benchmark exports as a PDF report with tables and charts.
+
+**Complexity benchmark.** Runs every method at sizes doubling from 1 KB to 10 MB, times each one
+properly, fits O(n), O(n log n) and O(n²) to the measurements, and explains how closely they
+follow the theory. A separate experiment times the Huffman tree build against the number of
+distinct symbols, to show its O(k log k).
+
+**Step-by-step visualizer.** Type a short string and step through the Huffman tree being built,
+the LZW dictionary growing, or LZ77 finding its matches, with an explanation of each step. The
+steps are recorded by the engine as it runs, and checked by rebuilding its exact output from them.
+
+**Nine pages.**
 
 | Page | What is on it |
 |---|---|
 | Home | What the project is and how it works |
-| Compress | Upload a file and run it through all three algorithms |
-| Results | Every measurement for one file, with charts and the verdict |
-| Comparison | The three algorithms side by side, plus aggregate charts across every file you have measured |
+| Compress | Upload a file, or pick a built-in sample, and run it through every method |
+| Results | Every measurement for one file, with charts, the verdict, downloads and exports |
+| Restore | Turn a downloaded `.clab` file back into the original, verified |
+| Comparison | The methods side by side, plus aggregate charts across every file you have measured |
+| Benchmark | Measured running time against theoretical complexity, from 1 KB to 10 MB |
+| Visualizer | Each algorithm working through a short string, one step at a time |
 | How it works | How each algorithm works, what it is good at, where it fails, and how this project implements it |
 | History | Every file measured so far, with the trend across them |
 
@@ -95,9 +126,9 @@ In this mode the Express server also serves the built dashboard, so there is onl
 ## How it is put together
 
 ```
-engine/      The three algorithms, in C++. Compiles to one binary.
-server/      Express API: uploads, running the engine, ranking, history.
-web/         React dashboard: six pages, charts, tables.
+engine/      The algorithms, archive format, benchmark and traces, in C++. Compiles to one binary.
+server/      Express API: uploads, samples, downloads, benchmarks, ranking, history.
+web/         React dashboard: nine pages, charts, tables, CSV and PDF export.
 scripts/     Builds the engine, runs its self-test.
 docs/        API reference and algorithm notes.
 ```
@@ -107,9 +138,13 @@ honest — nothing in the JavaScript event loop can interfere with them — and 
 algorithms can be exercised from a terminal without starting a server:
 
 ```bash
-./engine/bin/compression-engine analyze somefile.txt    # measure all three, as JSON
-./engine/bin/compression-engine compress lz77 in.txt out.lz77
-./engine/bin/compression-engine decompress lz77 out.lz77 restored.txt
+./engine/bin/compression-engine analyze somefile.txt    # measure every method, as JSON
+./engine/bin/compression-engine compress hybrid in.txt out.hyb
+./engine/bin/compression-engine decompress hybrid out.hyb restored.txt
+./engine/bin/compression-engine pack lz77 in.txt in.txt.lz77.clab   # self-contained archive
+./engine/bin/compression-engine unpack in.txt.lz77.clab restored.txt
+./engine/bin/compression-engine benchmark text 1048576  # timings as JSON lines
+./engine/bin/compression-engine trace huffman word.txt  # every step, as JSON
 ./engine/bin/compression-engine selftest                # round-trip every codec
 ```
 
@@ -130,16 +165,23 @@ npm test
 
 Two suites run:
 
-- **`npm run test:engine`** round-trips every codec over nine inputs chosen to hit the awkward
+- **`npm run test:engine`** round-trips every codec, and the `.clab` archive around it, over nine inputs chosen to hit the awkward
   cases: an empty file, a single byte, one byte value repeated five thousand times, every byte
   value exactly once, a run pattern that triggers LZW's one-step-ahead dictionary case, 400 KB
   of incompressible noise, and 2 MB of mixed runs that fills LZW's dictionary and forces it to
-  reset. A codec that does not reproduce its input exactly fails the build.
+  reset. It also checks that a corrupted archive is refused and that every visualizer trace
+  rebuilds the encoder's exact output. A codec that does not reproduce its input exactly fails
+  the build.
 - **`npm run test:api`** drives the real API over HTTP with real files through the real engine —
   nothing is stubbed. It checks that measurements are internally consistent, that incompressible
   data is reported honestly rather than flattered, that empty and oversized uploads are refused
   with an explanation, that the history survives concurrent uploads, and that the ranking logic
-  behaves at its edges.
+  behaves at its edges. It downloads every sample with every method and restores it byte for
+  byte; round-trips empty input, a single character, every byte value, random binary, UTF-8 and
+  a repeat at the edge of the LZ77 window through the `.clab` format for all four methods; checks
+  that damaged, truncated and tampered archives are refused; checks the visualizer traces against
+  the engine; runs a small benchmark end to end; and tests the curve fitting on timings of known
+  shape.
 
 ---
 
@@ -181,6 +223,16 @@ The defaults need no configuration. These environment variables change them:
 | `MAX_HISTORY` | `200` | Runs kept before the oldest are dropped |
 | `DATA_DIR` | `server/data` | Where the history file is written |
 | `ENGINE_TIMEOUT_MS` | `120000` | How long one analysis may take |
+| `MAX_RESTORE_BYTES` | `67108864` (64 MB) | Largest file a `.clab` restore may produce |
+
+---
+
+## Dependencies
+
+Runtime: Express and multer on the server; React, React Router, Recharts and
+[jsPDF](https://github.com/parallax/jsPDF) on the dashboard. jsPDF draws the PDF exports and is
+loaded only when someone asks for a PDF. Everything to do with compression is this project's own
+C++.
 
 ---
 

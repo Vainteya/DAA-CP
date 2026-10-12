@@ -84,10 +84,25 @@ std::string lz77Details(const Lz77Stats& stats) {
     return json.str();
 }
 
+std::string hybridDetails(const HybridStats& stats) {
+    JsonWriter json;
+    json.beginObject();
+    json.field("tokens", static_cast<unsigned long long>(stats.tokens));
+    json.field("matchTokens", static_cast<unsigned long long>(stats.matchTokens));
+    json.field("literalTokens", static_cast<unsigned long long>(stats.literalTokens));
+    json.field("lz77StageBytes", static_cast<unsigned long long>(stats.lz77StageBytes));
+    json.field("literalLengthSymbols", static_cast<unsigned long long>(stats.literalLengthSymbols));
+    json.field("distanceSymbols", static_cast<unsigned long long>(stats.distanceSymbols));
+    json.field("averageTokenBits", stats.averageTokenBits);
+    json.field("headerBytes", static_cast<unsigned long long>(stats.headerBytes));
+    json.endObject();
+    return json.str();
+}
+
 }  // namespace
 
 const std::vector<std::string>& algorithmIds() {
-    static const std::vector<std::string> ids = {"huffman", "lzw", "lz77"};
+    static const std::vector<std::string> ids = {"huffman", "lzw", "lz77", "hybrid"};
     return ids;
 }
 
@@ -139,6 +154,12 @@ AlgorithmMeasurement measureAlgorithm(const std::string& id, const std::vector<u
             compressed = lz77Compress(input, &stats);
             measurement.detailsJson = lz77Details(stats);
             compressTiming = timeRepeatedly([&] { lz77Compress(input, nullptr); });
+        } else if (id == "hybrid") {
+            measurement.name = "LZ77 + Huffman";
+            HybridStats stats;
+            compressed = hybridCompress(input, &stats);
+            measurement.detailsJson = hybridDetails(stats);
+            compressTiming = timeRepeatedly([&] { hybridCompress(input, nullptr); });
         } else {
             throw std::runtime_error("unknown algorithm id: " + id);
         }
@@ -151,9 +172,12 @@ AlgorithmMeasurement measureAlgorithm(const std::string& id, const std::vector<u
         } else if (id == "lzw") {
             restored = lzwDecompress(compressed);
             decompressTiming = timeRepeatedly([&] { lzwDecompress(compressed); });
-        } else {
+        } else if (id == "lz77") {
             restored = lz77Decompress(compressed);
             decompressTiming = timeRepeatedly([&] { lz77Decompress(compressed); });
+        } else {
+            restored = hybridDecompress(compressed);
+            decompressTiming = timeRepeatedly([&] { hybridDecompress(compressed); });
         }
 
         measurement.compressedBytes = compressed.size();

@@ -1,7 +1,7 @@
 // Compression ratio for each algorithm across the files measured so far,
 // oldest on the left.
 //
-// A crosshair finds the file, and one tooltip lists all three algorithms at
+// A crosshair finds the file, and one tooltip lists every algorithm at
 // that point, so the pointer never has to land on a particular line. The
 // ratios are also in the history table below the chart.
 

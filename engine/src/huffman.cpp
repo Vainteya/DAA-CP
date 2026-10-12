@@ -229,4 +229,11 @@ std::vector<uint8_t> huffmanDecompress(const std::vector<uint8_t>& input) {
     return output;
 }
 
+size_t huffmanBuildTreeOnly(const std::array<uint64_t, 256>& frequencies) {
+    std::vector<Node> nodes;
+    nodes.reserve(512);
+    buildTree(frequencies, nodes);
+    return nodes.size();
+}
+
 }  // namespace clab

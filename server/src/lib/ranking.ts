@@ -11,7 +11,7 @@ import type { AlgorithmId, AlgorithmResult, AlgorithmScore, Verdict } from './ty
 
 /**
  * Ratio is weighted more heavily than speed because compression ratio is the
- * reason to compress at all, while all three of these codecs are fast enough
+ * reason to compress at all, while all of these codecs are fast enough
  * that the difference between them rarely decides anything. Changing these two
  * numbers is the single place to adjust what "recommended" means.
  */
@@ -53,6 +53,12 @@ function describeOutcome(result: AlgorithmResult): string {
   return `${formatRatio(result.compressionRatio)} smaller`;
 }
 
+/** "the three", "the four": keeps the summary true however many codecs ran. */
+function countPhrase(count: number): string {
+  const words = ['none', 'one', 'two', 'three', 'four', 'five', 'six'];
+  return `the ${words[count] ?? String(count)}`;
+}
+
 function buildSummary(
   results: AlgorithmResult[],
   recommended: AlgorithmResult,
@@ -68,7 +74,7 @@ function buildSummary(
     // Worth stating outright rather than burying: this is the result that
     // teaches the most, and a "winner" sentence would misrepresent it.
     parts.push(
-      'No algorithm could compress this file. Its bytes are already spread evenly and barely repeat, so every one of the three added more overhead than it saved, which is what happens with data that has been compressed once already.',
+      `No algorithm could compress this file. Its bytes are already spread evenly and barely repeat, so every one of ${countPhrase(results.length)} added more overhead than it saved, which is what happens with random data and with data that has been compressed once already.`,
     );
     parts.push(
       `${recommended.name} came closest at ${describeOutcome(recommended)}, running at ${formatThroughput(
@@ -79,7 +85,7 @@ function buildSummary(
     parts.push(
       `${recommended.name} wins on both counts for this file: ${describeOutcome(
         recommended,
-      )} and the fastest of the three at ${formatThroughput(
+      )} and the fastest of ${countPhrase(results.length)} at ${formatThroughput(
         recommended.compressThroughputMBps,
       )}.`,
     );

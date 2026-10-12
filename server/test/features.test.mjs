@@ -1,0 +1,322 @@
+// End-to-end tests for the sample files, the downloadable .clab format, the
+// step-by-step traces and the complexity benchmark. Like api.test.mjs, these
+// go through the real HTTP API and the real C++ engine; nothing is stubbed.
+//
+// The central property is the round trip: whatever goes in must come back out
+// byte for byte, for every method, every sample and every awkward input.
+
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+
+const temporaryDataDirectory = await mkdtemp(join(tmpdir(), 'compression-lab-features-'));
+process.env.DATA_DIR = temporaryDataDirectory;
+
+const { createApp } = await import('../dist/app.js');
+
+const METHODS = ['huffman', 'lzw', 'lz77', 'hybrid'];
+const SAMPLES = ['text', 'repetitive', 'random', 'compressed'];
+
+let server;
+let baseUrl;
+
+before(async () => {
+  server = createApp().listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  await rm(temporaryDataDirectory, { recursive: true, force: true });
+});
+
+async function json(path, init) {
+  const response = await fetch(`${baseUrl}${path}`, init);
+  return { response, body: await response.json().catch(() => null) };
+}
+
+async function bytes(response) {
+  return Buffer.from(await response.arrayBuffer());
+}
+
+/** Compresses `contents` with `method` into a .clab file through the API. */
+async function archive(contents, method, fileName = 'input.bin') {
+  const form = new FormData();
+  form.set('method', method);
+  form.set('file', new Blob([contents]), fileName);
+  const response = await fetch(`${baseUrl}/api/archive`, { method: 'POST', body: form });
+  assert.equal(response.status, 200, `archiving with ${method} failed: ${response.status}`);
+  return bytes(response);
+}
+
+async function restore(archiveBytes) {
+  const form = new FormData();
+  form.set('file', new Blob([archiveBytes]), 'input.clab');
+  return fetch(`${baseUrl}/api/restore`, { method: 'POST', body: form });
+}
+
+async function assertRoundTrip(contents, method, label) {
+  const packed = await archive(contents, method);
+  assert.equal(packed.subarray(0, 4).toString('latin1'), 'CLAB', `${label}: not a .clab file`);
+  const response = await restore(packed);
+  assert.equal(response.status, 200, `${label}: restore was refused`);
+  assert.equal(response.headers.get('x-clab-method'), method, `${label}: wrong method recorded`);
+  assert.equal(response.headers.get('x-clab-verified'), 'true');
+  const restored = await bytes(response);
+  assert.ok(restored.equals(Buffer.from(contents)), `${label}: restored bytes differ from the original`);
+  return packed;
+}
+
+function farRepeat() {
+  const chunk = randomBytes(1000);
+  return Buffer.concat([chunk, randomBytes(31_000), chunk, randomBytes(5000)]);
+}
+
+describe('round trips through the downloadable .clab format', () => {
+  const allByteValues = Buffer.from(Array.from({ length: 256 * 4 }, (_, index) => index % 256));
+  const cases = [
+    ['empty input', Buffer.alloc(0)],
+    ['a single character', Buffer.from('A')],
+    ['one byte repeated', Buffer.alloc(5000, 0x41)],
+    ['two alternating bytes', Buffer.from('AB'.repeat(3000))],
+    ['every byte value', allByteValues],
+    ['random binary data', randomBytes(40_000)],
+    ['zero bytes', Buffer.alloc(70_000)],
+    ['UTF-8 text', Buffer.from('Grüße, 世界! Ünïcödé text repeats. '.repeat(200))],
+    ['English text', Buffer.from('the quick brown fox jumps over the lazy dog. '.repeat(500))],
+    // A repeat 32,000 bytes back, near the far end of LZ77's 32 KB window.
+    ['a repeat at the edge of the LZ77 window', farRepeat()],
+  ];
+
+  for (const [label, contents] of cases) {
+    for (const method of METHODS) {
+      test(`${method}: ${label}`, async () => {
+        await assertRoundTrip(contents, method, `${method} on ${label}`);
+      });
+    }
+  }
+
+  test('the archive records the original name and size', async () => {
+    const contents = Buffer.from('named file contents '.repeat(50));
+    const packed = await archive(contents, 'hybrid', 'report.txt');
+    const response = await restore(packed);
+    assert.equal(decodeURIComponent(response.headers.get('x-clab-original-name')), 'report.txt');
+    assert.equal(Number(response.headers.get('x-clab-original-bytes')), contents.length);
+    assert.equal(Number(response.headers.get('x-clab-archive-bytes')), packed.length);
+  });
+
+  test('a corrupted archive is refused rather than restored wrongly', async () => {
+    const contents = Buffer.from('corrupt me please, I am the original. '.repeat(80));
+    for (const method of METHODS) {
+      const packed = await archive(contents, method);
+      // Flip a byte in the middle of the codec's payload.
+      const damaged = Buffer.from(packed);
+      damaged[damaged.length - 20] ^= 0xff;
+      const response = await restore(damaged);
+      assert.equal(response.status, 422, `${method}: a damaged archive must be refused`);
+      assert.match((await response.json()).error, /could not be restored/);
+    }
+  });
+
+  test('a truncated archive is refused', async () => {
+    const packed = await archive(Buffer.from('truncate me '.repeat(100)), 'lzw');
+    const response = await restore(packed.subarray(0, packed.length - 5));
+    assert.equal(response.status, 422);
+  });
+
+  test('a file that is not a .clab archive is refused with a reason', async () => {
+    const response = await restore(Buffer.from('this is just a text file, not an archive'));
+    assert.equal(response.status, 422);
+    assert.ok((await response.json()).error.length > 20);
+  });
+
+  test('a tampered size field cannot make the server allocate a huge output', async () => {
+    const packed = await archive(Buffer.alloc(1000, 0x41), 'huffman');
+    const tampered = Buffer.from(packed);
+    // The payload starts after the .clab header; its own header is
+    // 4 bytes of magic and then the original size as a little-endian u64.
+    const nameLength = tampered.readUInt16LE(6 + tampered[5]);
+    const payloadStart = 8 + tampered[5] + nameLength + 4 + 8;
+    tampered.writeBigUInt64LE(1n << 40n, payloadStart + 4);
+    const response = await restore(tampered);
+    assert.equal(response.status, 422);
+  });
+
+  test('an unknown method is rejected', async () => {
+    const form = new FormData();
+    form.set('method', 'zip');
+    form.set('file', new Blob(['abc']), 'a.txt');
+    const response = await fetch(`${baseUrl}/api/archive`, { method: 'POST', body: form });
+    assert.equal(response.status, 400);
+  });
+});
+
+describe('built-in samples', () => {
+  test('lists the four sample categories', async () => {
+    const { body } = await json('/api/samples');
+    assert.deepEqual(
+      body.samples.map((sample) => sample.id),
+      SAMPLES,
+    );
+  });
+
+  for (const id of SAMPLES) {
+    test(`${id}: runs through the engine and every method round-trips, live and via download`, async () => {
+      const { response, body: run } = await json(`/api/samples/${id}/compress`, { method: 'POST' });
+      assert.equal(response.status, 201);
+      assert.equal(run.source.kind, 'sample');
+      assert.equal(run.source.sampleId, id);
+      assert.equal(run.algorithms.length, 4);
+      for (const result of run.algorithms) {
+        assert.equal(result.lossless, true, `${result.id} must round-trip ${id}`);
+        assert.equal(result.originalBytes, run.file.bytes);
+      }
+
+      // The exact bytes that were measured can be fetched again from the seed.
+      const original = await bytes(await fetch(`${baseUrl}/api/samples/${id}/file?seed=${run.source.seed}`));
+      assert.equal(original.length, run.file.bytes);
+
+      for (const method of METHODS) {
+        const download = await fetch(`${baseUrl}/api/runs/${run.id}/archive?method=${method}`, { method: 'POST' });
+        assert.equal(download.status, 200);
+        const packed = await bytes(download);
+        const restored = await restore(packed);
+        assert.equal(restored.status, 200);
+        assert.ok((await bytes(restored)).equals(original), `${method} download of ${id} did not restore exactly`);
+        // The archive holds the codec output measured in the run, plus its header.
+        const measured = run.algorithms.find((result) => result.id === method);
+        assert.ok(packed.length > measured.compressedBytes && packed.length < measured.compressedBytes + 1100);
+      }
+    });
+  }
+
+  test('the random sample is regenerated every time, so its numbers are measured, not stored', async () => {
+    const first = (await json('/api/samples/random/compress', { method: 'POST' })).body;
+    const second = (await json('/api/samples/random/compress', { method: 'POST' })).body;
+    assert.notEqual(first.source.seed, second.source.seed);
+    const firstBytes = await bytes(await fetch(`${baseUrl}/api/samples/random/file?seed=${first.source.seed}`));
+    const secondBytes = await bytes(await fetch(`${baseUrl}/api/samples/random/file?seed=${second.source.seed}`));
+    assert.ok(!firstBytes.equals(secondBytes));
+  });
+
+  test('samples behave as their categories predict', async () => {
+    const ratio = (run, id) => run.algorithms.find((result) => result.id === id).compressionRatio;
+    const text = (await json('/api/samples/text/compress', { method: 'POST' })).body;
+    const repetitive = (await json('/api/samples/repetitive/compress', { method: 'POST' })).body;
+    const compressed = (await json('/api/samples/compressed/compress', { method: 'POST' })).body;
+
+    for (const id of METHODS) assert.ok(ratio(text, id) > 1, `${id} should shrink text`);
+    assert.ok(ratio(repetitive, 'lz77') > ratio(text, 'lz77'), 'repetitive data should compress better than text');
+    for (const id of METHODS) assert.ok(ratio(compressed, id) < 1.02, `${id} should gain almost nothing on gzip output`);
+  });
+
+  test('an upload cannot be re-downloaded from the server, because it was not kept', async () => {
+    const form = new FormData();
+    form.set('file', new Blob(['uploaded once '.repeat(20)]), 'upload.txt');
+    const run = await (await fetch(`${baseUrl}/api/compress`, { method: 'POST', body: form })).json();
+    const response = await fetch(`${baseUrl}/api/runs/${run.id}/archive?method=lz77`, { method: 'POST' });
+    assert.equal(response.status, 409);
+  });
+});
+
+describe('step-by-step traces', () => {
+  const inputs = ['ABRACADABRA', 'A', 'AB', 'AAAAAAAAAAAAAAAA', 'TOBEORNOTTOBEORTOBEORNOT', 'mississippi', 'Grüße'];
+  for (const algorithm of ['huffman', 'lzw', 'lz77']) {
+    for (const text of inputs) {
+      test(`${algorithm} on "${text}" is checked against the engine`, async () => {
+        const { response, body } = await json('/api/trace', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ algorithm, text }),
+        });
+        assert.equal(response.status, 200);
+        assert.equal(body.engineMatch, true, 'the recorded steps must rebuild the encoder output');
+        assert.equal(body.roundTrip, true);
+        assert.deepEqual(body.input, [...Buffer.from(text, 'utf8')]);
+      });
+    }
+  }
+
+  test('Huffman on ABRACADABRA gives the textbook counts and a 1-bit code for A', async () => {
+    const { body } = await json('/api/trace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ algorithm: 'huffman', text: 'ABRACADABRA' }),
+    });
+    const count = (char) => body.frequencies.find((entry) => entry.symbol === char.charCodeAt(0)).count;
+    assert.deepEqual(['A', 'B', 'R', 'C', 'D'].map(count), [5, 2, 2, 1, 1]);
+    assert.equal(body.merges.length, 4);
+    assert.equal(body.codes.find((entry) => entry.symbol === 65).code.length, 1);
+    // 5*1 + 2*3 + 2*3 + 1*3 + 1*3 = 23 bits.
+    assert.equal(body.payloadBits, 23);
+  });
+
+  test('an over-long input is refused with a reason', async () => {
+    const { response, body } = await json('/api/trace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ algorithm: 'lzw', text: 'x'.repeat(500) }),
+    });
+    assert.equal(response.status, 400);
+    assert.match(body.error, /200/);
+  });
+});
+
+describe('complexity benchmark', () => {
+  test('a small benchmark measures every method at every size and fits the curves', async () => {
+    const started = await json('/api/benchmarks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataKind: 'repetitive', maxBytes: 64 * 1024 }),
+    });
+    assert.equal(started.response.status, 202);
+
+    // Only one benchmark at a time, or their timings would interfere.
+    const second = await json('/api/benchmarks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataKind: 'text', maxBytes: 16 * 1024 }),
+    });
+    assert.equal(second.response.status, 409);
+
+    let job = started.body;
+    while (job.status === 'running') {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      job = (await json(`/api/benchmarks/jobs/${job.id}`)).body;
+    }
+    assert.equal(job.status, 'finished', job.error);
+
+    const run = job.result;
+    assert.deepEqual(run.sizes, [1024, 2048, 4096, 8192, 16384, 32768, 65536]);
+    assert.equal(run.points.length, run.sizes.length * METHODS.length);
+    for (const point of run.points) {
+      assert.equal(point.lossless, true, `${point.algorithm} at ${point.bytes} bytes did not round-trip`);
+      assert.ok(point.compress.medianUs > 0 && point.decompress.medianUs > 0);
+      assert.ok(point.compress.minUs <= point.compress.medianUs && point.compress.medianUs <= point.compress.maxUs);
+    }
+    assert.equal(run.analysis.length, METHODS.length * 2);
+    for (const analysis of run.analysis) {
+      assert.equal(analysis.fits.length, 3);
+      assert.ok(Number.isFinite(analysis.exponent));
+      assert.ok(analysis.interpretation.length > 50);
+    }
+    assert.ok(run.treePoints.length > 5);
+    assert.ok(run.treeAnalysis);
+
+    const saved = (await json('/api/benchmarks')).body.benchmarks;
+    assert.equal(saved[0].id, run.id);
+  });
+
+  test('out-of-range sizes are rejected', async () => {
+    const { response } = await json('/api/benchmarks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataKind: 'text', maxBytes: 50 * 1024 * 1024 }),
+    });
+    assert.equal(response.status, 400);
+  });
+});

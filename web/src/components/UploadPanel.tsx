@@ -78,7 +78,7 @@ export function UploadPanel({ onCompleted }: { onCompleted?: (runId: string) => 
               Compressing {uploadingFileName}
             </div>
             <p className="dropzone__hint">
-              Running all three algorithms and verifying each one decompresses back to the
+              Running every algorithm and verifying each one decompresses back to the
               original.
             </p>
           </>

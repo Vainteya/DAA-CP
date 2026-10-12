@@ -21,11 +21,11 @@ export function ScoreBreakdown({ verdict }: { verdict: Verdict }) {
       <div>
         <h3>How the recommendation is reached</h3>
         <p className="card__note">
-          Each algorithm&rsquo;s compression ratio and speed are scored against the best of the
-          three, so 100% means it won that column and 80% means it reached four fifths of the
+          Each algorithm&rsquo;s compression ratio and speed are scored against the best of
+          them, so 100% means it won that column and 80% means it reached four fifths of the
           leader. The two are then combined, weighting ratio {ratioWeight}% and speed{' '}
           {speedWeight}%, because compression ratio is the reason to compress at all while all
-          three of these are fast enough that the difference rarely decides anything.
+          of these are fast enough that the difference rarely decides anything.
         </p>
       </div>
 

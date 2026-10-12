@@ -1,7 +1,8 @@
-// Compress: pick a file, watch it run, go to the results.
+// Compress: pick a file or a built-in sample, watch it run, go to the results.
 
 import { useNavigate } from 'react-router-dom';
 
+import { SamplePicker } from '../components/SamplePicker';
 import { UploadPanel } from '../components/UploadPanel';
 import { ALGORITHM_ORDER, getAlgorithmColour, getProfile } from '../lib/algorithms';
 import { formatRatio, formatTimestamp, shortenFileName } from '../lib/format';
@@ -17,7 +18,7 @@ export function CompressPage() {
       <header className="page__header">
         <h1>Compress a file</h1>
         <p className="page__lede">
-          The file is compressed three times, once by each algorithm, and each result is checked
+          The file is compressed four times, once by each method, and each result is checked
           by decompressing it and comparing against the original. Timings are measured around
           the real compression calls, with small files repeated so a single pass is not timed
           against the resolution of the clock.
@@ -27,6 +28,18 @@ export function CompressPage() {
       <div className="card">
         <UploadPanel onCompleted={(runId) => navigate(`/results/${runId}`)} />
       </div>
+
+      <section className="card">
+        <div className="card__header">
+          <h2>Or try a built-in sample</h2>
+          <p className="card__note">
+            Four files that behave very differently under compression. Each one is generated on
+            the server and run through the same engine as an upload every time you choose it, so
+            the results are measured, not stored.
+          </p>
+        </div>
+        <SamplePicker onCompleted={(runId) => navigate(`/results/${runId}`)} />
+      </section>
 
       <section className="card">
         <div className="card__header">

@@ -1,4 +1,4 @@
-// Home: what this project is, what the three algorithms are, and where to start.
+// Home: what this project is, what the algorithms are, and where to start.
 //
 // The counters on this page come from the history, so a fresh install says
 // "no files measured yet" rather than showing a number nobody produced.
@@ -46,7 +46,7 @@ function ProjectStats() {
       <div className="stat">
         <div className="stat__label">Best ratio so far</div>
         <div className="stat__value">{formatRatio(Math.max(...bestEver))}</div>
-        <div className="stat__note">across all three algorithms</div>
+        <div className="stat__note">across every algorithm</div>
       </div>
     </div>
   );
@@ -56,20 +56,20 @@ export function HomePage() {
   return (
     <div className="stack">
       <header className="page__header">
-        <h1>Three compression algorithms, measured on your files</h1>
+        <h1>Huffman, LZW and LZ77, measured on your files</h1>
         <p className="page__lede">
           Huffman coding, LZW and LZ77 all make files smaller without losing a single byte, but
           they exploit completely different kinds of redundancy, so which one wins depends
-          entirely on what you give it. Upload a file and this project runs all three, times
-          them, checks each one decompresses back to exactly what you put in, and shows you what
-          actually happened.
+          entirely on what you give it. Upload a file and this project runs all three, plus LZ77
+          followed by Huffman (the combination inside ZIP and gzip), times them, checks each one
+          decompresses back to exactly what you put in, and shows you what actually happened.
         </p>
       </header>
 
       <ProjectStats />
 
       <section className="stack">
-        <h2>The three algorithms</h2>
+        <h2>The algorithms</h2>
         <div className="grid-three">
           {ALGORITHM_ORDER.map((id) => {
             const profile = getProfile(id);
@@ -102,7 +102,8 @@ export function HomePage() {
           </li>
           <li>
             The server runs it through a compression engine written in C++, which implements all
-            three algorithms from scratch — no compression library is involved.
+            three algorithms and their combination from scratch — no compression library is
+            involved.
           </li>
           <li>
             Each algorithm compresses the file, then decompresses its own output and compares it
@@ -122,13 +123,20 @@ export function HomePage() {
           <p className="card__note">
             Try a plain text file or some source code first, then try a JPEG or a ZIP. The second
             one is the more interesting result: already-compressed data has almost no redundancy
-            left, so all three algorithms make it slightly larger, and seeing that happen is the
-            clearest demonstration of what they actually do.
+            left, so every algorithm makes it slightly larger, and seeing that happen is the
+            clearest demonstration of what they actually do. The Compress page also has four
+            built-in sample files, one click each, for exactly these cases.
           </p>
         </div>
         <div className="pill-row">
           <Link className="button" to="/compress">
             Compress a file
+          </Link>
+          <Link className="button button--quiet" to="/visualizer">
+            Watch them step by step
+          </Link>
+          <Link className="button button--quiet" to="/benchmark">
+            Measure their complexity
           </Link>
           <Link className="button button--quiet" to="/algorithms">
             Read how the algorithms work

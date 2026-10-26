@@ -13,6 +13,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { ErrorNotice } from '../components/EmptyState';
+import { Stagger } from '../components/sys/motion';
+import { PageHeader, SysMeta } from '../components/sys/SysMeta';
+import { TerminalPanel } from '../components/sys/TerminalPanel';
 import { getAlgorithmColour, getAlgorithmName } from '../lib/algorithms';
 import { ApiError, restoreArchive, saveBlob, type RestoredFile } from '../lib/api';
 import { formatBytes, formatNumber, formatRatio } from '../lib/format';
@@ -94,17 +97,21 @@ export function RestorePage() {
   const info = restored?.info;
 
   return (
-    <div className="stack">
-      <header className="page__header">
-        <h1>Restore a compressed file</h1>
-        <p className="page__lede">
-          Choose a .clab file downloaded from a Results page. It records which method compressed
-          it and a checksum of the original, so it can be turned back into the original with
-          nothing else to go on, and the checksum proves the result is exact.
-        </p>
-      </header>
+    <Stagger className="stack">
+      <PageHeader
+        section="RESTORE"
+        code="030"
+        status={restoring ? 'DECODING' : info ? (info.verified ? 'VERIFIED' : 'UNVERIFIED') : 'AWAITING .CLAB'}
+        tone={restoring ? 'live' : info && !info.verified ? 'down' : 'neutral'}
+        title="Restore a compressed file"
+      >
+        Choose a .clab file downloaded from a Results page. It records which method compressed it
+        and a checksum of the original, so it can be turned back into the original with nothing
+        else to go on, and the checksum proves the result is exact.
+      </PageHeader>
 
       <div className="card">
+        <SysMeta section="ARCHIVE_INPUT" code="031" status={restoring ? 'BUSY' : 'READY'} tone={restoring ? 'live' : 'neutral'} />
         <label
           className={['dropzone', dragActive ? 'dropzone--active' : '', restoring ? 'dropzone--busy' : '']
             .filter(Boolean)
@@ -149,7 +156,26 @@ export function RestorePage() {
       {error ? <ErrorNotice message={error} /> : null}
 
       {restored && info ? (
+        <TerminalPanel
+          caption="what the server reported"
+          resetKey={`${restored.archiveName}-${info.crc32}`}
+          lines={[
+            { text: `$ clab-engine restore "${restored.archiveName}"`, tone: 'command' },
+            { text: `  method   ${getAlgorithmName(info.method)} (read from the file header)`, tone: 'dim' },
+            { text: `  sizes    ${formatNumber(info.archiveBytes)} bytes -> ${formatNumber(info.originalBytes)} bytes` },
+            {
+              text: `  crc32    ${info.crc32} ${info.verified ? 'matches, output is exact' : 'NOT CONFIRMED'}`,
+              tone: info.verified ? 'ok' : 'error',
+            },
+            ...(restored.sha256 ? [{ text: `  sha256   ${restored.sha256}`, tone: 'dim' as const }] : []),
+            { text: `$ ready to download: ${restored.fileName}`, tone: 'command' },
+          ]}
+        />
+      ) : null}
+
+      {restored && info ? (
         <section className="card">
+          <SysMeta section="RESTORED_FILE" code="032" status={info.verified ? 'CRC OK' : 'CRC FAILED'} tone={info.verified ? 'live' : 'down'} />
           <div className="card__header">
             <h2>{info.originalName || restored.fileName}</h2>
             <p className="card__note">Restored from {restored.archiveName}</p>
@@ -235,6 +261,6 @@ export function RestorePage() {
           ) : null}
         </section>
       ) : null}
-    </div>
+    </Stagger>
   );
 }

@@ -5,9 +5,14 @@
 // project implements each one, so the measurements elsewhere can be read with
 // the right caveats.
 
+import { useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
+
+import { Stagger } from '../components/sys/motion';
+import { PageHeader, SysMeta } from '../components/sys/SysMeta';
 import { ALGORITHM_ORDER, getAlgorithmColour, getProfile } from '../lib/algorithms';
 
-function AlgorithmSection({ id }: { id: (typeof ALGORITHM_ORDER)[number] }) {
+function AlgorithmSection({ id, index }: { id: (typeof ALGORITHM_ORDER)[number]; index: number }) {
   const profile = getProfile(id);
 
   return (
@@ -16,6 +21,7 @@ function AlgorithmSection({ id }: { id: (typeof ALGORITHM_ORDER)[number] }) {
       id={id}
       style={{ ['--series-colour' as string]: getAlgorithmColour(id) }}
     >
+      <SysMeta section={`ALGORITHM_${id.toUpperCase()}`} code={`05${index + 2}`} />
       <div className="card__header">
         <div className="algorithm-card__kicker">{profile.family}</div>
         <h2 style={{ marginTop: 4 }}>{profile.name}</h2>
@@ -61,18 +67,27 @@ function AlgorithmSection({ id }: { id: (typeof ALGORITHM_ORDER)[number] }) {
 }
 
 export function AlgorithmsPage() {
+  const { hash } = useLocation();
+
+  // The routing diagram on the home page links to a section here by its id.
+  useEffect(() => {
+    if (!hash) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [hash]);
+
   return (
-    <div className="stack">
-      <header className="page__header">
-        <h1>How the algorithms work</h1>
-        <p className="page__lede">
-          All of them are lossless: the output decompresses to exactly the bytes that went in, and
-          this project checks that on every run rather than assuming it. What separates them is
-          the kind of redundancy each one can detect.
-        </p>
-      </header>
+    <Stagger className="stack">
+      <PageHeader section="THEORY" code="050" status="REFERENCE" title="How the algorithms work">
+        All of them are lossless: the output decompresses to exactly the bytes that went in, and
+        this project checks that on every run rather than assuming it. What separates them is the
+        kind of redundancy each one can detect.
+      </PageHeader>
 
       <section className="card">
+        <SysMeta section="REDUNDANCY" code="051" />
         <div className="card__header">
           <h2>Two different ideas about redundancy</h2>
         </div>
@@ -102,11 +117,12 @@ export function AlgorithmsPage() {
         </div>
       </section>
 
-      {ALGORITHM_ORDER.map((id) => (
-        <AlgorithmSection key={id} id={id} />
+      {ALGORITHM_ORDER.map((id, index) => (
+        <AlgorithmSection key={id} id={id} index={index} />
       ))}
 
       <section className="card">
+        <SysMeta section="ENTROPY_LIMIT" code="056" />
         <div className="card__header">
           <h2>The limit none of them can pass</h2>
         </div>
@@ -135,6 +151,6 @@ export function AlgorithmsPage() {
           </p>
         </div>
       </section>
-    </div>
+    </Stagger>
   );
 }

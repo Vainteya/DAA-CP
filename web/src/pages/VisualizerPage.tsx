@@ -12,6 +12,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { ErrorNotice, LoadingState } from '../components/EmptyState';
+import { Stagger } from '../components/sys/motion';
+import { PageHeader, SysMeta } from '../components/sys/SysMeta';
 import type { VisualStep } from '../components/visualizer/common';
 import { buildHuffmanSteps } from '../components/visualizer/huffman';
 import { buildLz77Steps } from '../components/visualizer/lz77';
@@ -140,17 +142,21 @@ export function VisualizerPage() {
   }
 
   return (
-    <div className="stack">
-      <header className="page__header">
-        <h1>Step-by-step visualizer</h1>
-        <p className="page__lede">
-          Type a short string and step through what each algorithm does with it: the Huffman tree being built,
-          the LZW dictionary growing, and LZ77 finding its matches. The steps are recorded by the C++ engine while
-          it compresses your text, not replayed from a script.
-        </p>
-      </header>
+    <Stagger className="stack">
+      <PageHeader
+        section="STEP_TRACE"
+        code="040"
+        status={loading ? 'TRACING' : trace ? 'TRACE LOADED' : 'IDLE'}
+        tone={loading ? 'live' : 'neutral'}
+        title="Step-by-step visualizer"
+      >
+        Type a short string and step through what each algorithm does with it: the Huffman tree being built,
+        the LZW dictionary growing, and LZ77 finding its matches. The steps are recorded by the C++ engine while
+        it compresses your text, not replayed from a script.
+      </PageHeader>
 
       <section className="card">
+        <SysMeta section="INPUT_STRING" code="041" status={`${draftBytes}/${maxBytes} BYTES`} />
         <form
           className="visual-input"
           onSubmit={(event) => {
@@ -221,6 +227,12 @@ export function VisualizerPage() {
           style={{ ['--series-colour' as string]: getAlgorithmColour(trace.algorithm) }}
           aria-busy={loading}
         >
+          <SysMeta
+            section={`TRACE_${trace.algorithm.toUpperCase()}`}
+            code="042"
+            status={`STEP ${Math.min(index, last) + 1}/${steps.length}`}
+            tone={playing ? 'live' : 'neutral'}
+          />
           <div className={`notice ${trace.engineMatch && trace.roundTrip ? 'notice--info' : 'notice--error'}`} role="status">
             <span className="notice__icon" aria-hidden="true">
               {trace.engineMatch && trace.roundTrip ? '✓' : '!'}
@@ -293,6 +305,6 @@ export function VisualizerPage() {
           <div className="visual__view">{step.view}</div>
         </section>
       ) : null}
-    </div>
+    </Stagger>
   );
 }

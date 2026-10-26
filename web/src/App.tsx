@@ -3,10 +3,15 @@
 // Seven pages, each with its own URL, so a particular result can be linked to
 // and the browser's back button behaves the way people expect.
 
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
-import { NavLink, Route, Routes, Link } from 'react-router-dom';
+import { NavLink, Route, Routes, Link, useLocation } from 'react-router-dom';
 
-import { RunsProvider } from './lib/RunsProvider';
+import { SNAPPY_SPRING } from './components/sys/motion';
+import { ScrambleText } from './components/sys/ScrambleText';
+import { engineStatus } from './components/sys/SysMeta';
+import { RunsProvider, useRuns } from './lib/RunsProvider';
+import { formatNumber } from './lib/format';
 import { AlgorithmsPage } from './pages/AlgorithmsPage';
 import { CompressPage } from './pages/CompressPage';
 import { HistoryPage } from './pages/HistoryPage';
@@ -92,68 +97,112 @@ function ThemeToggle() {
 function BrandMark() {
   return (
     <Link className="brand" to="/">
-      {/* Three bars of decreasing height: a file, then the same file compressed. */}
+      {/* An orange block and three falling bars: a file, then the same file compressed. */}
       <svg
         className="brand__mark"
-        width="20"
-        height="20"
-        viewBox="0 0 20 20"
+        width="22"
+        height="22"
+        viewBox="0 0 22 22"
         fill="none"
         aria-hidden="true"
       >
-        <rect x="2" y="3" width="4" height="14" rx="1.4" fill="var(--series-huffman)" />
-        <rect x="8" y="6" width="4" height="11" rx="1.4" fill="var(--series-lzw)" />
-        <rect x="14" y="10" width="4" height="7" rx="1.4" fill="var(--series-lz77)" />
+        <rect width="22" height="22" fill="var(--accent)" />
+        <rect x="4" y="5" width="4" height="12" fill="var(--ink)" />
+        <rect x="9" y="8" width="4" height="9" fill="var(--ink)" />
+        <rect x="14" y="11" width="4" height="6" fill="var(--ink)" />
       </svg>
-      Compression Lab
+      <ScrambleText text="COMPRESSION.LAB" />
     </Link>
+  );
+}
+
+/** The thin system strip above the menu. Every reading in it comes from the API. */
+function SystemStrip() {
+  const { health, runs, uploading } = useRuns();
+  const engine = engineStatus(health);
+  return (
+    <div className="sys-strip">
+      <div className="sys-strip__inner">
+        <span>SYS.INT // LOSSLESS COMPRESSION LAB</span>
+        <span className={`sys-strip__status sys-meta__status--${engine.tone}`}>
+          <span className="sys-meta__dot" aria-hidden="true" />
+          ENGINE: {engine.label}
+          {health?.engineVersion ? ` · v${health.engineVersion}` : ''}
+        </span>
+        <span>RUNS: {formatNumber(runs.length)}</span>
+        <span>{uploading ? 'JOB: RUNNING' : 'JOB: IDLE'}</span>
+      </div>
+    </div>
+  );
+}
+
+/** Each page rises in on route change; leaving pages fade out quickly. */
+function AnimatedRoutes() {
+  const location = useLocation();
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={location.pathname}
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0, transition: SNAPPY_SPRING }}
+        exit={{ opacity: 0, transition: { duration: 0.08 } }}
+      >
+        <Routes location={location}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/compress" element={<CompressPage />} />
+          <Route path="/results" element={<ResultsPage />} />
+          <Route path="/results/:runId" element={<ResultsPage />} />
+          <Route path="/restore" element={<RestorePage />} />
+          <Route path="/visualizer" element={<VisualizerPage />} />
+          <Route path="/algorithms" element={<AlgorithmsPage />} />
+          <Route path="/history" element={<HistoryPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Routes>
+      </motion.div>
+    </AnimatePresence>
   );
 }
 
 export function App() {
   return (
-    <RunsProvider>
-      <div className="app">
-        <header className="masthead">
-          <div className="masthead__inner">
-            <BrandMark />
-            <nav className="nav" aria-label="Main">
-              {NAV_ITEMS.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/'}
-                  className={({ isActive }) =>
-                    isActive ? 'nav__link nav__link--active' : 'nav__link'
-                  }
-                >
-                  {item.label}
-                </NavLink>
-              ))}
-            </nav>
-            <ThemeToggle />
-          </div>
-        </header>
+    <MotionConfig reducedMotion="user">
+      <RunsProvider>
+        <div className="app">
+          <header className="masthead">
+            <SystemStrip />
+            <div className="masthead__inner">
+              <BrandMark />
+              <nav className="nav" aria-label="Main">
+                {NAV_ITEMS.map((item, index) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.to === '/'}
+                    className={({ isActive }) =>
+                      isActive ? 'nav__link nav__link--active' : 'nav__link'
+                    }
+                  >
+                    <span className="nav__index" aria-hidden="true">
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
+                    <ScrambleText text={item.label.toUpperCase()} durationMs={360} />
+                  </NavLink>
+                ))}
+              </nav>
+              <ThemeToggle />
+            </div>
+          </header>
 
-        <main className="page">
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/compress" element={<CompressPage />} />
-            <Route path="/results" element={<ResultsPage />} />
-            <Route path="/results/:runId" element={<ResultsPage />} />
-            <Route path="/restore" element={<RestorePage />} />
-            <Route path="/visualizer" element={<VisualizerPage />} />
-            <Route path="/algorithms" element={<AlgorithmsPage />} />
-            <Route path="/history" element={<HistoryPage />} />
-            <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </main>
+          <main className="page">
+            <AnimatedRoutes />
+          </main>
 
-        <footer className="site-footer">
-          Compression Lab &middot; Huffman, LZW, LZ77 and LZ77 + Huffman implemented in C++ and
-          measured on your own files.
-        </footer>
-      </div>
-    </RunsProvider>
+          <footer className="site-footer">
+            <span>COMPRESSION.LAB // Huffman, LZW, LZ77 and LZ77 + Huffman implemented in C++</span>
+            <span>Every figure on this site is measured on your own files.</span>
+          </footer>
+        </div>
+      </RunsProvider>
+    </MotionConfig>
   );
 }

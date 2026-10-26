@@ -16,10 +16,14 @@ import { ResultsTable } from '../components/ResultsTable';
 import { ScoreBreakdown } from '../components/ScoreBreakdown';
 import { SizeChart } from '../components/SizeChart';
 import { SpeedCharts } from '../components/SpeedChart';
+import { Stagger } from '../components/sys/motion';
+import { PageHeader, SysMeta } from '../components/sys/SysMeta';
+import { TerminalPanel } from '../components/sys/TerminalPanel';
 import { WinnerBanner } from '../components/WinnerBanner';
 import { ApiError, fetchRun } from '../lib/api';
 import { formatBits, formatBytes, formatNumber, formatTimestamp } from '../lib/format';
 import { useRuns } from '../lib/RunsProvider';
+import { runLogLines } from '../lib/terminalLogs';
 import type { CompressionRun } from '../lib/types';
 
 /** Resolves the run to show: the one in the URL, else the most recent. */
@@ -67,7 +71,7 @@ function useResolvedRun(runId: string | undefined) {
 
 function FileFacts({ run }: { run: CompressionRun }) {
   return (
-    <div className="grid-three">
+    <Stagger className="grid-three">
       <div className="stat">
         <div className="stat__label">File size</div>
         <div className="stat__value">{formatBytes(run.file.bytes)}</div>
@@ -88,7 +92,7 @@ function FileFacts({ run }: { run: CompressionRun }) {
         <div className="stat__value">{formatBytes(run.file.entropyFloorBytes)}</div>
         <div className="stat__note">smallest any per-byte code could reach</div>
       </div>
-    </div>
+    </Stagger>
   );
 }
 
@@ -122,14 +126,17 @@ export function ResultsPage() {
   const failures = run.algorithms.filter((result) => result.error || !result.lossless);
 
   return (
-    <div className="stack">
-      <header className="page__header">
-        <h1>{run.fileName}</h1>
-        <p className="page__lede">
-          Measured {formatTimestamp(run.createdAt)} &middot; {run.fileType} &middot; engine
-          version {run.engineVersion}
-        </p>
-      </header>
+    <Stagger className="stack">
+      <PageHeader
+        section="RESULTS"
+        code="020"
+        status={failures.length > 0 ? 'CHECK FAILED' : 'ALL ROUND TRIPS EXACT'}
+        tone={failures.length > 0 ? 'down' : 'live'}
+        title={run.fileName}
+      >
+        Measured {formatTimestamp(run.createdAt)} &middot; {run.fileType} &middot; engine version{' '}
+        {run.engineVersion}
+      </PageHeader>
 
       {failures.length > 0 ? (
         <ErrorNotice
@@ -141,17 +148,29 @@ export function ResultsPage() {
 
       <WinnerBanner verdict={run.verdict} results={run.algorithms} />
 
-      <FileFacts run={run} />
+      <TerminalPanel
+        caption="this run's measurements"
+        resetKey={run.id}
+        lines={runLogLines(run)}
+      />
+
+      <section>
+        <SysMeta section="FILE_PROFILE" code="021" />
+        <FileFacts run={run} />
+      </section>
 
       <div className="card">
+        <SysMeta section="SIZE" code="022" />
         <SizeChart results={run.algorithms} />
       </div>
 
       <div className="card">
+        <SysMeta section="SPEED" code="023" />
         <SpeedCharts results={run.algorithms} />
       </div>
 
       <div className="card">
+        <SysMeta section="RAW_MEASUREMENTS" code="024" />
         <div className="card__header">
           <h2>Every measurement</h2>
         </div>
@@ -159,14 +178,17 @@ export function ResultsPage() {
       </div>
 
       <div className="card">
+        <SysMeta section="DOWNLOADS" code="025" status=".CLAB READY" />
         <DownloadPanel run={run} />
       </div>
 
       <div className="card">
+        <SysMeta section="SCORING" code="026" />
         <ScoreBreakdown verdict={run.verdict} />
       </div>
 
       <div className="card">
+        <SysMeta section="BYTE_DISTRIBUTION" code="027" />
         <div className="card__header">
           <h2>Why this file behaved the way it did</h2>
           <p className="card__note">
@@ -178,9 +200,10 @@ export function ResultsPage() {
       </div>
 
       <section className="stack">
+        <SysMeta section="INTERNALS" code="028" />
         <h2>Inside each algorithm</h2>
         <AlgorithmDetails results={run.algorithms} profile={run.file} />
       </section>
-    </div>
+    </Stagger>
   );
 }

@@ -9,6 +9,8 @@ import { Link, useNavigate } from 'react-router-dom';
 
 import { EmptyState, ErrorNotice, LoadingState } from '../components/EmptyState';
 import { HistoryTrendChart } from '../components/HistoryTrendChart';
+import { Stagger } from '../components/sys/motion';
+import { PageHeader, SysMeta } from '../components/sys/SysMeta';
 import { ALGORITHM_ORDER, getAlgorithmColour, getAlgorithmName } from '../lib/algorithms';
 import { saveBlob } from '../lib/api';
 import { csvBlob, historyToCsv } from '../lib/exportCsv';
@@ -58,15 +60,17 @@ export function HistoryPage() {
   }
 
   return (
-    <div className="stack">
-      <header className="page__header">
-        <h1>History</h1>
-        <p className="page__lede">
-          Every file you have put through the engine, newest first. Each uploaded file is kept
-          with its result so it can be downloaded compressed later; deleting a result deletes
-          its file too.
-        </p>
-      </header>
+    <Stagger className="stack">
+      <PageHeader
+        section="RUN_HISTORY"
+        code="060"
+        status={`${formatNumber(runs.length)} ${runs.length === 1 ? 'RUN' : 'RUNS'} STORED`}
+        title="History"
+      >
+        Every file you have put through the engine, newest first. Each uploaded file is kept with
+        its result so it can be downloaded compressed later; deleting a result deletes its file
+        too.
+      </PageHeader>
 
       {actionError ? <ErrorNotice message={actionError} /> : null}
 
@@ -76,12 +80,14 @@ export function HistoryPage() {
           body="Compress a file and it will appear here, along with a chart showing how the algorithms compare across everything you have tried."
         />
       ) : (
-        <div className="stack">
+        <Stagger className="stack">
           <div className="card">
+            <SysMeta section="TREND" code="061" />
             <HistoryTrendChart runs={runs} />
           </div>
 
           <div className="card">
+            <SysMeta section="RUN_TABLE" code="062" />
             <div
               className="card__header"
               style={{
@@ -216,8 +222,8 @@ export function HistoryPage() {
               </table>
             </div>
           </div>
-        </div>
+        </Stagger>
       )}
-    </div>
+    </Stagger>
   );
 }

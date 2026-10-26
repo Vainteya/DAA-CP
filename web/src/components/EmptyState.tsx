@@ -6,6 +6,8 @@
 
 import { Link } from 'react-router-dom';
 
+import { ScrambleText } from './sys/ScrambleText';
+
 export function EmptyState({
   title,
   body,
@@ -22,7 +24,7 @@ export function EmptyState({
       <div className="empty__title">{title}</div>
       <p className="empty__body">{body}</p>
       <Link className="button" to={actionTo}>
-        {actionLabel}
+        <ScrambleText text={actionLabel} />
       </Link>
     </div>
   );

@@ -4,7 +4,8 @@
 // whether the file actually repeated itself, Huffman's average code length
 // says how close it got to the entropy floor, and LZW's dictionary resets say
 // whether the file outgrew its 16-bit dictionary, and the hybrid's LZ77 stage
-// size against its final size says how much the Huffman stage added.
+// size against its final size says how much the Huffman stage added, and the
+// adaptive codec's block counts say which method won where.
 
 import { getAlgorithmColour, inAlgorithmOrder } from '../lib/algorithms';
 import { formatBits, formatBytes, formatDetailValue, humaniseKey } from '../lib/format';
@@ -35,8 +36,17 @@ const HYBRID_COUNTER_NOTES: Record<string, string> = {
   headerBytes: 'The two stored Huffman trees, which is the overhead this method pays.',
 };
 
+const ADAPTIVE_COUNTER_NOTES: Record<string, string> = {
+  blockBytes: 'Each block is compressed on its own, four ways.',
+  blocks: 'The last block holds whatever is left over.',
+  storedBlocks: 'Blocks no method could shrink, kept as they are.',
+  framingBytes: 'The header, plus 5 bytes per block saying which method and how long.',
+};
+
 function noteFor(result: AlgorithmResult, key: string): string | undefined {
-  return result.id === 'hybrid' ? HYBRID_COUNTER_NOTES[key] : COUNTER_NOTES[key];
+  if (result.id === 'hybrid') return HYBRID_COUNTER_NOTES[key];
+  if (result.id === 'adaptive') return ADAPTIVE_COUNTER_NOTES[key];
+  return COUNTER_NOTES[key];
 }
 
 export function AlgorithmDetails({

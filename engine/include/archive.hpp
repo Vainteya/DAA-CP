@@ -5,7 +5,7 @@
 //     0       4     magic "CLAB"
 //     4       1     format version, currently 1
 //     5       1     length L of the method id
-//     6       L     method id: "huffman", "lzw", "lz77" or "hybrid"
+//     6       L     method id: "huffman", "lzw", "lz77", "hybrid" or "adaptive"
 //     6+L     2     length N of the original file name, little-endian
 //     8+L     N     original file name, UTF-8
 //     8+L+N   4     CRC-32 of the original bytes, little-endian

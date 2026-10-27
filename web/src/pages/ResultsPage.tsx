@@ -12,6 +12,9 @@ import { AlgorithmDetails } from '../components/AlgorithmDetails';
 import { ByteHistogram } from '../components/ByteHistogram';
 import { DownloadPanel } from '../components/DownloadPanel';
 import { EmptyState, ErrorNotice, LoadingState } from '../components/EmptyState';
+import { AdaptiveBlockMap } from '../components/research/AdaptiveBlockMap';
+import { ContextModelLadder } from '../components/research/ContextModelLadder';
+import { PredictionPanel } from '../components/research/PredictionPanel';
 import { ResultsTable } from '../components/ResultsTable';
 import { ScoreBreakdown } from '../components/ScoreBreakdown';
 import { SizeChart } from '../components/SizeChart';
@@ -160,6 +163,16 @@ export function ResultsPage() {
       </section>
 
       <div className="card">
+        <SysMeta
+          section="PREDICTION"
+          code="02A"
+          status={run.prediction ? (run.prediction.correct ? 'PREDICTED RIGHT' : 'PREDICTED WRONG') : 'NONE'}
+          tone={run.prediction ? (run.prediction.correct ? 'live' : 'down') : 'neutral'}
+        />
+        <PredictionPanel prediction={run.prediction} results={run.algorithms} />
+      </div>
+
+      <div className="card">
         <SysMeta section="SIZE" code="022" />
         <SizeChart results={run.algorithms} />
       </div>
@@ -176,6 +189,13 @@ export function ResultsPage() {
         </div>
         <ResultsTable results={run.algorithms} recommended={run.verdict.recommended} />
       </div>
+
+      {run.algorithms.some((result) => result.id === 'adaptive' && result.blocks) ? (
+        <div className="card">
+          <SysMeta section="ADAPTIVE_BLOCKS" code="02B" />
+          <AdaptiveBlockMap results={run.algorithms} />
+        </div>
+      ) : null}
 
       <div className="card">
         <SysMeta section="DOWNLOADS" code="025" status=".CLAB READY" />
@@ -197,6 +217,11 @@ export function ResultsPage() {
           </p>
         </div>
         <ByteHistogram profile={run.file} />
+      </div>
+
+      <div className="card">
+        <SysMeta section="CONTEXT_MODELS" code="02C" />
+        <ContextModelLadder profile={run.file} results={run.algorithms} />
       </div>
 
       <section className="stack">

@@ -24,7 +24,7 @@ const VERIFY = { x: 680, y: 170 };
 const OUTPUT = { x: 890, y: 110 };
 const RESTORE = { x: 890, y: 230 };
 const METHOD_X = 410;
-const METHOD_Y = [50, 130, 210, 290];
+const METHOD_Y = [42, 106, 170, 234, 298];
 
 const left = (x: number) => x - NODE_W / 2;
 const right = (x: number) => x + NODE_W / 2;
@@ -48,7 +48,7 @@ const RESTORE_ROUTE = `M${OUTPUT.x} ${OUTPUT.y + NODE_H / 2} V${RESTORE.y - NODE
 
 /** Seconds per trip for each method: real throughput when a run exists, else one shared speed. */
 function pulseDurations(run: CompressionRun | null): Record<AlgorithmId, number> {
-  const durations = { huffman: 2.4, lzw: 2.4, lz77: 2.4, hybrid: 2.4 };
+  const durations = { huffman: 2.4, lzw: 2.4, lz77: 2.4, hybrid: 2.4, adaptive: 2.4 };
   if (!run) return durations;
   const measured = run.algorithms.filter(
     (result) => !result.error && result.compressThroughputMBps > 0,
@@ -120,7 +120,7 @@ export function PipelineDiagram({ run }: { run: CompressionRun | null }) {
         <svg
           viewBox="0 0 1000 340"
           role="img"
-          aria-label="Pipeline: your file goes to Huffman, LZW, LZ77 and LZ77 + Huffman, each output is decompressed and checked, then saved as a .clab file that the Restore page turns back into the original."
+          aria-label="Pipeline: your file goes to Huffman, LZW, LZ77, LZ77 + Huffman and the per-block adaptive codec, each output is decompressed and checked, then saved as a .clab file that the Restore page turns back into the original."
         >
           {ALGORITHM_ORDER.map((id, index) => (
             <path

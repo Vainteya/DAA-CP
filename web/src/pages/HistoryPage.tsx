@@ -9,6 +9,7 @@ import { Link, useNavigate } from 'react-router-dom';
 
 import { EmptyState, ErrorNotice, LoadingState } from '../components/EmptyState';
 import { HistoryTrendChart } from '../components/HistoryTrendChart';
+import { ResearchSummary } from '../components/research/ResearchSummary';
 import { Stagger } from '../components/sys/motion';
 import { PageHeader, SysMeta } from '../components/sys/SysMeta';
 import { ALGORITHM_ORDER, getAlgorithmColour, getAlgorithmName } from '../lib/algorithms';
@@ -81,6 +82,11 @@ export function HistoryPage() {
         />
       ) : (
         <Stagger className="stack">
+          <div className="card">
+            <SysMeta section="RESEARCH_RESULTS" code="060A" />
+            <ResearchSummary runs={runs} />
+          </div>
+
           <div className="card">
             <SysMeta section="TREND" code="061" />
             <HistoryTrendChart runs={runs} />

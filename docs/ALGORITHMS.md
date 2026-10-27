@@ -18,7 +18,7 @@ offset 4   8 bytes   original size, 64-bit little-endian
 offset 12  ...       codec payload
 ```
 
-Storing the original length keeps all four decoders simple: each one knows exactly how many
+Storing the original length keeps every decoder simple: each one knows exactly how many
 bytes to produce and never needs an end-of-stream marker or a padding convention. It also means
 a 12-byte floor on output size, which is why compressing a one-byte file produces 14 or 15
 bytes. On anything larger than a few hundred bytes it is noise.
@@ -167,6 +167,62 @@ growing, can beat it on long, regular text. The application shows these cases as
 
 ---
 
+## Adaptive (per block)
+
+`engine/src/adaptive.cpp`. Cuts the input into fixed 64 KB blocks, compresses each block with all
+four methods above, and keeps the smallest output. A block that no method shrinks is stored as it
+is. Ties go to the earlier method, so the choice is the same on every run.
+
+**Format** after the 12-byte prologue (`ADP1`): the block size as 4 bytes little-endian, then per
+block a 1-byte method (`0` stored, `1` Huffman, `2` LZW, `3` LZ77, `4` LZ77 + Huffman), a 4-byte
+payload length, and the payload, which is the raw bytes or that codec's complete stream with its
+own prologue. The block count follows from the original size and the block size, and every
+block's decoded length is checked.
+
+**What it costs.** About the time of all four methods together, since every block really is
+compressed four ways. Framing is 16 bytes plus 5 per block, plus each block's own codec prologue.
+Each block starts with no history, so LZ77 matches cannot reach into the previous block and LZW
+rebuilds its dictionary. On a file that is one kind of data throughout, that makes it tie or lose
+slightly against the best single method; on a file whose parts differ, it wins. Both outcomes
+are reported as measured.
+
+---
+
+## Best-method prediction
+
+`engine/src/predict.cpp`. Runs before any codec, and its guess is scored by the server against
+the measured sizes (`server/src/lib/prediction.ts`).
+
+**Which single method wins.** One greedy pass of a single-candidate hash search (4-byte minimum,
+32 KB window, matches up to 258 bytes) estimates what share of the file is covered by repeats.
+Under 10% predicts Huffman; otherwise LZ77 + Huffman. LZ77 alone and LZW are never predicted, so
+whenever one of them wins the prediction counts as wrong.
+
+**Whether adaptive helps.** Predicted yes when any 64 KB block has an order-0 entropy of 7.9 bits
+per byte or more (it can be stored for 5 bytes, where every method adds overhead), or when the
+block entropies differ by 2 bits per byte or more (the parts want different methods).
+
+The thresholds come from reasoning about the methods, but they were checked against the built-in
+samples while they were written, and the random-looking-block rule was added after seeing those
+runs. Its accuracy on the samples therefore flatters it; the History page can count uploads only.
+
+---
+
+## Context-model sizes
+
+`contextModelBytes` in `engine/src/analysis.cpp`. The order-0 entropy floor says what any code
+that treats each byte on its own could reach. The order-1 and order-2 figures say what an
+arithmetic coder could reach if it predicted each byte from the one or two bytes before it, using
+the Krichevsky-Trofimov estimator, `(count + 1/2) / (context total + 128)`, and learning as it
+goes. The first `order` bytes are counted at 8 bits each.
+
+These are **calculated sizes, not measurements**: no method in this project produces them. They
+are reachable, unlike the plain conditional entropy, which assumes the model is known for free
+and comes out absurdly low on short files (about 1.4 bits per byte at order 2 on 128 KB of
+random bytes, where this figure correctly comes out above 8).
+
+---
+
 ## The `.clab` archive
 
 `engine/include/archive.hpp`. What the download buttons produce:
@@ -176,7 +232,7 @@ offset    size  field
 0         4     magic "CLAB"
 4         1     format version, 1
 5         1     length L of the method id
-6         L     method id: "huffman", "lzw", "lz77" or "hybrid"
+6         L     method id: "huffman", "lzw", "lz77", "hybrid" or "adaptive"
 6+L       2     length N of the original file name, little-endian
 8+L       N     original file name, UTF-8 (at most 1024 bytes)
 8+L+N     4     CRC-32 of the original, little-endian

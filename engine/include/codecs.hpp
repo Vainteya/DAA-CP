@@ -1,5 +1,6 @@
 // Public interface of the lossless codecs compared by this project: the three
-// classic ones, and a hybrid that chains two of them.
+// classic ones, a hybrid that chains two of them, and a block-adaptive codec
+// that picks among the other four for each 64 KB block.
 //
 // Every codec exposes the same shape: compress a byte buffer, decompress a
 // byte buffer, and optionally report statistics that are interesting to look
@@ -9,6 +10,7 @@
 // pass over the data, so collecting them does not distort the timings.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -50,6 +52,21 @@ struct HybridStats {
     size_t headerBytes = 0;           // Container prologue plus both serialised trees.
 };
 
+/** What the adaptive codec chose for one block, for the block map on the Results page. */
+struct AdaptiveBlock {
+    uint8_t method = 0;          // 0 stored, 1 Huffman, 2 LZW, 3 LZ77, 4 LZ77 + Huffman
+    size_t originalBytes = 0;
+    size_t compressedBytes = 0;  // Payload plus the block's 5 framing bytes.
+};
+
+struct AdaptiveStats {
+    size_t blockBytes = 0;
+    size_t blocks = 0;
+    std::array<size_t, 5> blocksByMethod{};  // Indexed by the method numbers above.
+    size_t framingBytes = 0;                 // Prologue, block size, and 5 bytes per block.
+    std::vector<AdaptiveBlock> blockMap;
+};
+
 /** One LZ77 token as it appears in an LZ77 stream: a literal when `length` is 0. */
 struct Lz77Token {
     uint16_t distance = 0;
@@ -75,5 +92,13 @@ std::vector<Lz77Token> lz77ReadTokens(const std::vector<uint8_t>& compressed);
 // format inside ZIP, gzip and PNG.
 std::vector<uint8_t> hybridCompress(const std::vector<uint8_t>& input, HybridStats* stats = nullptr);
 std::vector<uint8_t> hybridDecompress(const std::vector<uint8_t>& input);
+
+// Each 64 KB block compressed with whichever of the four methods makes it
+// smallest, or stored as it is when none of them shrinks it.
+std::vector<uint8_t> adaptiveCompress(const std::vector<uint8_t>& input, AdaptiveStats* stats = nullptr);
+std::vector<uint8_t> adaptiveDecompress(const std::vector<uint8_t>& input);
+
+/** "stored", "huffman", "lzw", "lz77" or "hybrid", for a block method number. */
+const char* adaptiveBlockMethodId(uint8_t method);
 
 }  // namespace clab

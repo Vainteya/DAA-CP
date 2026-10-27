@@ -6,13 +6,15 @@ Design and Analysis of Algorithms course project · Vainteya Patole
 
 Upload a file and this application compresses it four times — once with Huffman coding, once
 with LZW, once with LZ77, and once with LZ77 followed by Huffman coding (the combination inside
-ZIP and gzip) — then reports what each one actually achieved: compressed size, compression ratio,
+ZIP and gzip) — plus a fifth time with a block-adaptive codec that picks the best of those four
+for each 64 KB block — then reports what each one actually achieved: compressed size, compression ratio,
 space saved, time taken, and whether decompressing the output reproduced the original file byte
 for byte. It then says which method won for that file, and why.
 
 All of it is implemented from scratch in C++. No compression library is involved,
 and no result anywhere in the application is a sample, a placeholder or an estimate: every
-number comes from compressing a file you chose.
+number comes from compressing a file you chose. The one calculated figure, the context-model sizes
+on the Results page, is labelled as calculated wherever it appears.
 
 ![The three algorithms compared on one file](docs/images/results-page.png)
 
@@ -30,7 +32,7 @@ real calls. Files small enough to finish in microseconds are repeated until the 
 meaningful, and the number of repetitions averaged is shown next to each timing.
 
 **An explained verdict.** After each run the application names the best algorithm for that file.
-Compression ratio and speed are each scored as a fraction of the best of the four and combined,
+Compression ratio and speed are each scored as a fraction of the best and combined,
 weighting ratio 70% and speed 30%. The weights and the per-algorithm scores are shown on the
 Results page, so the recommendation can be checked rather than taken on trust.
 
@@ -39,8 +41,25 @@ output, with separate trees for literals and match lengths and for match distanc
 does. It goes everywhere the other three go, and its results are shown as they are: it usually
 wins on text and logs, and it loses on very short files and on data with nothing to remove.
 
-**One-click samples.** Four built-in files, one per kind of data that behaves differently:
-ordinary text, highly repetitive data, random data and already-compressed (gzip) data. Each is
+**Research features.** Three additions that go past a plain comparison:
+
+- *Block-adaptive compression.* The file is cut into 64 KB blocks and each block gets whichever
+  of the four methods made it smallest, or is stored as it is when none helps. The Results page
+  shows the block map and how the total compares with the best single method. On the mixed
+  sample it wins by about 5%; on files that are one kind of data throughout it ties or loses
+  slightly, because each block starts with no history. Both outcomes are shown as measured.
+- *Best-method prediction.* Before any method runs, the engine guesses the winner from two cheap
+  facts about the file (how much of it repeats, and its byte entropy) and guesses whether the
+  adaptive codec will help. The guess is then scored against the measured winner, and the
+  History page counts how often it was right.
+- *Context-model sizes.* Next to the order-0 entropy floor, Results shows the size an adaptive
+  order-1 and order-2 context model would reach (predicting each byte from the one or two before
+  it). These are calculated, not produced by any method here, and are labelled that way. They
+  show how much structure the four methods leave on the table.
+
+**One-click samples.** Five built-in files, one per kind of data that behaves differently:
+ordinary text, highly repetitive data, random data, already-compressed (gzip) data, and a mixed
+file made of all four kinds back to back. Each is
 generated on the server and run through the engine every time it is chosen; the random one gets
 new bytes every time.
 
@@ -172,7 +191,7 @@ Two suites run:
   with an explanation, that the history survives concurrent uploads, and that the ranking logic
   behaves at its edges. It downloads every sample with every method and restores it byte for
   byte; round-trips empty input, a single character, every byte value, random binary, UTF-8 and
-  a repeat at the edge of the LZ77 window through the `.clab` format for all four methods; checks
+  a repeat at the edge of the LZ77 window through the `.clab` format for all five methods; checks
   that damaged, truncated and tampered archives are refused; and checks the visualizer traces
   against the engine.
 

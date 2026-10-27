@@ -198,7 +198,7 @@ export function App() {
           </main>
 
           <footer className="site-footer">
-            <span>COMPRESSION.LAB // Huffman, LZW, LZ77 and LZ77 + Huffman implemented in C++</span>
+            <span>COMPRESSION.LAB // Huffman, LZW, LZ77, LZ77 + Huffman and a per-block adaptive codec, implemented in C++</span>
             <span>Every figure on this site is measured on your own files.</span>
           </footer>
         </div>

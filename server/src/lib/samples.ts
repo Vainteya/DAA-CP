@@ -3,7 +3,7 @@
 //
 // Nothing here is a stored result. Each sample is produced as bytes when it is
 // asked for and then goes through exactly the same engine call as an uploaded
-// file. Three of them are deterministic, so the same sample always has the
+// file. All but one are deterministic, so the same sample always has the
 // same bytes; the random one gets a new seed each time, so its bytes (and its
 // slightly different numbers) show that every run really is computed.
 
@@ -23,9 +23,13 @@ const repositoryRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..',
 const REPETITIVE_SEED = 7;
 const COMPRESSED_SOURCE_SEED = 11;
 
+const MIXED_SEED = 13;
+
 const REPETITIVE_BYTES = 256 * 1024;
 const RANDOM_BYTES = 128 * 1024;
 const COMPRESSED_SOURCE_BYTES = 400 * 1024;
+/** Each of the mixed sample's four parts; two 64 KB blocks apiece. */
+const MIXED_PART_BYTES = 128 * 1024;
 
 /** The project's own documentation: real English prose, written by a person, with Markdown. */
 const TEXT_SOURCES = ['README.md', join('docs', 'ALGORITHMS.md'), join('docs', 'API.md')];
@@ -75,6 +79,17 @@ export const SAMPLES: SampleDescription[] = [
     approximateBytes: 150 * 1024,
     freshEachTime: false,
   },
+  {
+    id: 'mixed',
+    name: 'Mixed file',
+    fileName: 'sample-mixed.bin',
+    description:
+      'Four kinds of data back to back, 128 KB of each: English-like text, a server log, random bytes, and a slice of gzip output. Like a document with a log pasted in and a photo attached.',
+    expectation:
+      'No single method suits every part, which is the case the adaptive codec is for: it should beat the best single method here, while on the other samples it should roughly tie or lose slightly.',
+    approximateBytes: 4 * MIXED_PART_BYTES,
+    freshEachTime: false,
+  },
 ];
 
 export function isSampleId(value: string): value is SampleId {
@@ -116,6 +131,17 @@ export async function materialiseSample(id: SampleId, seed: number): Promise<Buf
       // Node writes a zero timestamp into the gzip header, so the bytes are
       // the same on every call.
       return gzipSync(source, { level: 9 });
+    }
+    case 'mixed': {
+      const [text, log, noise, textForGzip] = await Promise.all([
+        generateToBuffer('text', MIXED_PART_BYTES, MIXED_SEED),
+        generateToBuffer('repetitive', MIXED_PART_BYTES, MIXED_SEED),
+        // A fixed seed, unlike the random sample, so this file is the same every time.
+        generateToBuffer('random', MIXED_PART_BYTES, MIXED_SEED),
+        generateToBuffer('text', 3 * MIXED_PART_BYTES, MIXED_SEED + 1),
+      ]);
+      const compressed = gzipSync(textForGzip, { level: 9 }).subarray(0, MIXED_PART_BYTES);
+      return Buffer.concat([text, log, noise, compressed]);
     }
   }
 }

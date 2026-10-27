@@ -17,8 +17,9 @@ process.env.DATA_DIR = temporaryDataDirectory;
 
 const { createApp } = await import('../dist/app.js');
 
-const METHODS = ['huffman', 'lzw', 'lz77', 'hybrid'];
-const SAMPLES = ['text', 'repetitive', 'random', 'compressed'];
+const METHODS = ['huffman', 'lzw', 'lz77', 'hybrid', 'adaptive'];
+const SINGLE_METHODS = ['huffman', 'lzw', 'lz77', 'hybrid'];
+const SAMPLES = ['text', 'repetitive', 'random', 'compressed', 'mixed'];
 
 let server;
 let baseUrl;
@@ -170,7 +171,7 @@ describe('built-in samples', () => {
       assert.equal(response.status, 201);
       assert.equal(run.source.kind, 'sample');
       assert.equal(run.source.sampleId, id);
-      assert.equal(run.algorithms.length, 4);
+      assert.equal(run.algorithms.length, 5);
       for (const result of run.algorithms) {
         assert.equal(result.lossless, true, `${result.id} must round-trip ${id}`);
         assert.equal(result.originalBytes, run.file.bytes);
@@ -214,6 +215,65 @@ describe('built-in samples', () => {
     for (const id of METHODS) assert.ok(ratio(compressed, id) < 1.02, `${id} should gain almost nothing on gzip output`);
   });
 
+});
+
+describe('research features', () => {
+  const sizeOf = (run, id) => run.algorithms.find((result) => result.id === id).compressedBytes;
+  const bestSingle = (run) =>
+    SINGLE_METHODS.reduce((best, id) => (sizeOf(run, id) < sizeOf(run, best) ? id : best));
+
+  test('the adaptive codec beats every single method on the mixed sample, by choosing per block', async () => {
+    const run = (await json('/api/samples/mixed/compress', { method: 'POST' })).body;
+    const adaptive = run.algorithms.find((result) => result.id === 'adaptive');
+    assert.ok(adaptive.lossless);
+    assert.ok(
+      adaptive.compressedBytes < sizeOf(run, bestSingle(run)),
+      `adaptive (${adaptive.compressedBytes}) should beat ${bestSingle(run)} (${sizeOf(run, bestSingle(run))})`,
+    );
+
+    // The block map accounts for every byte in and out: blocks plus the
+    // 16-byte prologue (12-byte header, 4-byte block size).
+    const blocks = adaptive.blocks;
+    assert.equal(blocks.length, adaptive.details.blocks);
+    assert.equal(blocks.reduce((sum, block) => sum + block.originalBytes, 0), run.file.bytes);
+    assert.equal(blocks.reduce((sum, block) => sum + block.compressedBytes, 0) + 16, adaptive.compressedBytes);
+    // Text, log, noise and gzip output should not all want the same method.
+    assert.ok(new Set(blocks.map((block) => block.method)).size >= 2);
+    assert.ok(blocks.some((block) => block.method === 'stored'), 'the random part should be stored');
+  });
+
+  test('every run carries a prediction made before measuring, scored against the measured winner', async () => {
+    const run = (await json('/api/samples/text/compress', { method: 'POST' })).body;
+    const prediction = run.prediction;
+    assert.ok(prediction, 'a run should carry its prediction');
+    assert.ok(['huffman', 'hybrid'].includes(prediction.predicted));
+    assert.ok(prediction.rule.length > 20);
+    assert.ok(prediction.predictMs > 0);
+    assert.ok(prediction.repeatRate >= 0 && prediction.repeatRate <= 1);
+    assert.equal(prediction.actualBest, bestSingle(run));
+    assert.equal(prediction.correct, prediction.predicted === bestSingle(run));
+    assert.equal(prediction.adaptiveSavingBytes, sizeOf(run, bestSingle(run)) - sizeOf(run, 'adaptive'));
+    assert.equal(prediction.adaptiveHelped, prediction.adaptiveSavingBytes > 0);
+  });
+
+  test('random bytes are predicted as Huffman, and the mixed file as needing a per-block choice', async () => {
+    const random = (await json('/api/samples/random/compress', { method: 'POST' })).body;
+    assert.equal(random.prediction.predicted, 'huffman');
+    assert.ok(random.prediction.repeatRate < 0.01);
+    const mixed = (await json('/api/samples/mixed/compress', { method: 'POST' })).body;
+    assert.equal(mixed.prediction.adaptiveExpectedToHelp, true);
+  });
+
+  test('context-model sizes are reachable sizes, not figures below what random data allows', async () => {
+    const random = (await json('/api/samples/random/compress', { method: 'POST' })).body;
+    // Random bytes cannot be predicted from context, so no model can shrink them.
+    assert.ok(random.file.order1ModelBytes >= random.file.bytes);
+    assert.ok(random.file.order2ModelBytes >= random.file.bytes);
+    const log = (await json('/api/samples/repetitive/compress', { method: 'POST' })).body;
+    // A log line is very predictable from the bytes before it.
+    assert.ok(log.file.order1ModelBytes < log.file.entropyFloorBytes);
+    assert.ok(log.file.order2ModelBytes < log.file.order1ModelBytes);
+  });
 });
 
 describe('downloading an upload later', () => {

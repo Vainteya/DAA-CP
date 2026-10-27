@@ -99,10 +99,71 @@ std::string hybridDetails(const HybridStats& stats) {
     return json.str();
 }
 
+std::string adaptiveDetails(const AdaptiveStats& stats) {
+    JsonWriter json;
+    json.beginObject();
+    json.field("blockBytes", static_cast<unsigned long long>(stats.blockBytes));
+    json.field("blocks", static_cast<unsigned long long>(stats.blocks));
+    json.field("storedBlocks", static_cast<unsigned long long>(stats.blocksByMethod[0]));
+    json.field("huffmanBlocks", static_cast<unsigned long long>(stats.blocksByMethod[1]));
+    json.field("lzwBlocks", static_cast<unsigned long long>(stats.blocksByMethod[2]));
+    json.field("lz77Blocks", static_cast<unsigned long long>(stats.blocksByMethod[3]));
+    json.field("hybridBlocks", static_cast<unsigned long long>(stats.blocksByMethod[4]));
+    json.field("framingBytes", static_cast<unsigned long long>(stats.framingBytes));
+    json.endObject();
+    return json.str();
+}
+
+std::string adaptiveBlocks(const AdaptiveStats& stats) {
+    JsonWriter json;
+    json.beginArray();
+    for (const AdaptiveBlock& block : stats.blockMap) {
+        json.beginObject();
+        json.field("method", std::string(adaptiveBlockMethodId(block.method)));
+        json.field("originalBytes", static_cast<unsigned long long>(block.originalBytes));
+        json.field("compressedBytes", static_cast<unsigned long long>(block.compressedBytes));
+        json.endObject();
+    }
+    json.endArray();
+    return json.str();
+}
+
+// Size of the file under an adaptive order-`order` context model: the bits
+// an arithmetic coder would spend if it predicted each byte from the `order`
+// bytes before it, using only what it had seen so far. Probabilities use the
+// Krichevsky-Trofimov estimator, (count + 1/2) / (context total + 128), so an
+// unseen byte still gets a share. The first `order` bytes have no full
+// context and are counted at 8 bits each.
+//
+// Because the model learns as it goes, this is a size a real coder can reach
+// (an arithmetic coder lands within a couple of bytes of it), not a
+// theoretical limit. That matters: the plain conditional entropy of a file
+// can be far lower than anything achievable, because it assumes the model is
+// known for free. On 128 KB of random bytes the order-2 conditional entropy
+// is about 1.4 bits per byte, while this figure correctly comes out above 8.
+size_t contextModelBytes(const std::vector<uint8_t>& input, unsigned order) {
+    if (input.size() <= order) return input.size();
+    const size_t contexts = size_t{1} << (8 * order);
+    std::vector<uint32_t> counts(contexts * 256, 0);
+    std::vector<uint32_t> totals(contexts, 0);
+
+    double bits = 8.0 * order;
+    for (size_t i = order; i < input.size(); ++i) {
+        size_t context = 0;
+        for (unsigned back = order; back > 0; --back) context = (context << 8) | input[i - back];
+        uint32_t& count = counts[(context << 8) | input[i]];
+        uint32_t& total = totals[context];
+        bits -= std::log2((static_cast<double>(count) + 0.5) / (static_cast<double>(total) + 128.0));
+        ++count;
+        ++total;
+    }
+    return static_cast<size_t>(std::ceil(bits / 8.0));
+}
+
 }  // namespace
 
 const std::vector<std::string>& algorithmIds() {
-    static const std::vector<std::string> ids = {"huffman", "lzw", "lz77", "hybrid"};
+    static const std::vector<std::string> ids = {"huffman", "lzw", "lz77", "hybrid", "adaptive"};
     return ids;
 }
 
@@ -124,6 +185,8 @@ FileProfile profileBuffer(const std::vector<uint8_t>& input) {
     }
     profile.shannonEntropyBitsPerByte = entropy;
     profile.entropyFloorBytes = static_cast<size_t>(std::ceil(total * entropy / 8.0));
+    profile.order1ModelBytes = contextModelBytes(input, 1);
+    profile.order2ModelBytes = contextModelBytes(input, 2);
     return profile;
 }
 
@@ -160,6 +223,13 @@ AlgorithmMeasurement measureAlgorithm(const std::string& id, const std::vector<u
             compressed = hybridCompress(input, &stats);
             measurement.detailsJson = hybridDetails(stats);
             compressTiming = timeRepeatedly([&] { hybridCompress(input, nullptr); });
+        } else if (id == "adaptive") {
+            measurement.name = "Adaptive";
+            AdaptiveStats stats;
+            compressed = adaptiveCompress(input, &stats);
+            measurement.detailsJson = adaptiveDetails(stats);
+            measurement.blocksJson = adaptiveBlocks(stats);
+            compressTiming = timeRepeatedly([&] { adaptiveCompress(input, nullptr); });
         } else {
             throw std::runtime_error("unknown algorithm id: " + id);
         }
@@ -175,9 +245,12 @@ AlgorithmMeasurement measureAlgorithm(const std::string& id, const std::vector<u
         } else if (id == "lz77") {
             restored = lz77Decompress(compressed);
             decompressTiming = timeRepeatedly([&] { lz77Decompress(compressed); });
-        } else {
+        } else if (id == "hybrid") {
             restored = hybridDecompress(compressed);
             decompressTiming = timeRepeatedly([&] { hybridDecompress(compressed); });
+        } else {
+            restored = adaptiveDecompress(compressed);
+            decompressTiming = timeRepeatedly([&] { adaptiveDecompress(compressed); });
         }
 
         measurement.compressedBytes = compressed.size();

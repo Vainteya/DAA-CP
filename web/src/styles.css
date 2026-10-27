@@ -10,9 +10,9 @@
  * operating system setting, and the [data-theme] scope covers the toggle in
  * the header, which has to win in both directions.
  *
- * Each algorithm keeps one fixed colour (blue, ink, green, then amber for the
- * LZ77 + Huffman hybrid), never reassigned by rank, so "LZ77 is the green one"
- * stays true on every page and in every chart. Orange is kept out of the
+ * Each algorithm keeps one fixed colour (blue, ink, green, amber for the
+ * LZ77 + Huffman hybrid, violet for the adaptive codec), never reassigned by
+ * rank, so "LZ77 is the green one" stays true on every page and in every chart. Orange is kept out of the
  * series on purpose: on this site orange means "active", not an algorithm.
  * Amber and green are below 3:1 contrast on the page, so every chart that
  * uses them also labels its marks in text or has a table beside it.
@@ -52,6 +52,8 @@
   --series-lzw: #0a0a0a;
   --series-lz77: #129c69;
   --series-hybrid: #d99a00;
+  --series-adaptive: #7a4fd8;
+  --series-stored: #a3a39c;
 
   --good: #0b7a47;
   --good-wash: #ddf1e5;
@@ -105,6 +107,8 @@
     --series-lzw: #f4f4f0;
     --series-lz77: #1fbf84;
     --series-hybrid: #e8ad1a;
+    --series-adaptive: #a585ff;
+    --series-stored: #5c5c56;
 
     --good: #4cc48d;
     --good-wash: #12261b;
@@ -145,6 +149,8 @@
   --series-lzw: #f4f4f0;
   --series-lz77: #1fbf84;
   --series-hybrid: #e8ad1a;
+  --series-adaptive: #a585ff;
+  --series-stored: #5c5c56;
 
   --good: #4cc48d;
   --good-wash: #12261b;
@@ -1966,5 +1972,119 @@ tbody tr.row--winner:hover td {
   .winner__facts {
     grid-template-columns: 1fr 1fr;
     width: 100%;
+  }
+}
+
+/* ---------- Research features ---------- */
+
+.verdict-tag {
+  display: inline-block;
+  padding: 1px 8px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.stat__value .verdict-tag {
+  font-size: 1rem;
+  padding: 2px 10px;
+}
+
+.verdict-tag--right {
+  background: var(--good);
+  color: #ffffff;
+}
+
+.verdict-tag--wrong {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.block-map {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.block-map__cell {
+  width: 22px;
+  height: 22px;
+  background: var(--series-colour);
+  outline: 1px solid var(--border-subtle);
+}
+
+.block-map__cell--stored {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--series-stored) 0 3px,
+    transparent 3px 6px
+  );
+}
+
+.ladder {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-subtle);
+}
+
+.ladder__row {
+  display: grid;
+  grid-template-columns: minmax(170px, 1.1fr) minmax(120px, 2fr) minmax(96px, auto);
+  gap: 16px;
+  align-items: center;
+  padding: 10px 14px;
+}
+
+.ladder__row + .ladder__row {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ladder__label,
+.ladder__value {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.8rem;
+}
+
+.ladder__label span,
+.ladder__value span {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.ladder__value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.ladder__track {
+  height: 14px;
+  background: var(--surface-sunken);
+}
+
+.ladder__bar {
+  height: 100%;
+  background: var(--accent);
+}
+
+.ladder__row--calculated .ladder__bar {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--text-secondary) 0 3px,
+    transparent 3px 6px
+  );
+  outline: 1px solid var(--text-secondary);
+}
+
+@media (max-width: 640px) {
+  .ladder__row {
+    grid-template-columns: 1fr auto;
+  }
+  .ladder__track {
+    grid-column: 1 / -1;
+    order: 3;
   }
 }

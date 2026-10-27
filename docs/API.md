@@ -35,7 +35,8 @@ until `npm run build:engine` has been run.
 
 ## `POST /api/compress`
 
-Compresses an uploaded file with all four methods and saves the run.
+Compresses an uploaded file with all five methods (the four single methods and the per-block
+adaptive codec) and saves the run.
 
 Request: `multipart/form-data` with one field, `file`.
 
@@ -107,12 +108,14 @@ Clears the history, and every uploaded file kept with it.
     "distinctByteValues": 65,          // of the 256 possible
     "shannonEntropyBitsPerByte": 4.656,
     "entropyFloorBytes": 93145,        // smallest any per-byte code could reach
+    "order1ModelBytes": 71210,         // size under an adaptive order-1 context model (calculated)
+    "order2ModelBytes": 60388,         // same, predicting from the two previous bytes
     "histogram": [0, 0, 0, /* ...256 counts, indexed by byte value... */]
   },
 
   "algorithms": [
     {
-      "id": "huffman",                 // "huffman" | "lzw" | "lz77"
+      "id": "huffman",                 // "huffman" | "lzw" | "lz77" | "hybrid" | "adaptive"
       "name": "Huffman coding",
       "originalBytes": 160042,
       "compressedBytes": 93693,
@@ -126,6 +129,8 @@ Clears the history, and every uploaded file kept with it.
       "compressRuns": 8,               // timed repetitions averaged
       "decompressRuns": 19,
       "details": { /* codec-specific, see below */ }
+      // "adaptive" also has "blocks": [{ "method", "originalBytes", "compressedBytes" }, ...],
+      // one per 64 KB block; "method" is "stored" or one of the four single methods
     }
     // ... one per algorithm
   ],
@@ -140,9 +145,29 @@ Clears the history, and every uploaded file kept with it.
       // ... one per algorithm
     ],
     "summary": "Huffman coding wins on both counts for this file: 1.71x smaller and ..."
+  },
+
+  "prediction": {                      // absent on runs from engine 1.1.0 or earlier
+    "predicted": "hybrid",             // the guess, made before any method ran
+    "rule": "41.2% of positions start a repeat of 4+ bytes, so ...",
+    "repeatRate": 0.412,
+    "entropyBitsPerByte": 4.656,
+    "predictMs": 0.84,
+    "actualBest": "hybrid",            // smallest of the four single methods, as measured
+    "correct": true,
+    "adaptiveExpectedToHelp": false,
+    "adaptiveRule": "...",
+    "adaptiveHelped": false,           // did adaptive beat the best single method?
+    "adaptiveSavingBytes": -312,       // best single size minus adaptive size
+    "adaptiveCorrect": true
+    // also blocks, blockEntropyMin, blockEntropyMax
   }
 }
 ```
+
+`order1ModelBytes` and `order2ModelBytes` are calculated, not measured: they are the code length
+an arithmetic coder would reach with an adaptive context model (see
+[ALGORITHMS.md](ALGORITHMS.md#context-model-sizes)). No method here produces them.
 
 An algorithm that threw carries an `error` string instead of usable numbers, and `lossless` is
 `false`. Such a result is never recommended.
@@ -155,6 +180,7 @@ An algorithm that threw carries an `error` string instead of usable numbers, and
 | `lzw` | `codesEmitted`, `dictionaryEntries`, `widestCodeBits`, `dictionaryResets` |
 | `lz77` | `tokens`, `matchTokens`, `literalTokens`, `averageMatchLength`, `longestMatch`, `windowBytes` |
 | `hybrid` | `tokens`, `matchTokens`, `literalTokens`, `lz77StageBytes` (what plain LZ77 produced), `literalLengthSymbols`, `distanceSymbols`, `averageTokenBits`, `headerBytes` (the two stored trees) |
+| `adaptive` | `blockBytes`, `blocks`, `storedBlocks`, `huffmanBlocks`, `lzwBlocks`, `lz77Blocks`, `hybridBlocks`, `framingBytes` (prologue plus 5 bytes per block) |
 
 ---
 
@@ -184,8 +210,9 @@ something, and `summary` says the results cannot be trusted.
 
 ### `GET /api/samples`
 
-The four built-in samples: `{ "samples": [{ id, name, fileName, description, expectation, approximateBytes, freshEachTime }] }`.
-`id` is `text`, `repetitive`, `random` or `compressed`.
+The five built-in samples: `{ "samples": [{ id, name, fileName, description, expectation, approximateBytes, freshEachTime }] }`.
+`id` is `text`, `repetitive`, `random`, `compressed` or `mixed` (128 KB each of text, a log,
+random bytes and gzip output, back to back).
 
 ### `POST /api/samples/:id/compress`
 

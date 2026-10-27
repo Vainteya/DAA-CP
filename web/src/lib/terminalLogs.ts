@@ -25,6 +25,7 @@ const TAGS: Record<string, string> = {
   lzw: 'LZW    ',
   lz77: 'LZ77   ',
   hybrid: 'LZ77+HF',
+  adaptive: 'ADAPTIV',
 };
 
 export function runLogLines(run: CompressionRun): TerminalLine[] {
@@ -35,6 +36,14 @@ export function runLogLines(run: CompressionRun): TerminalLine[] {
       tone: 'dim',
     },
   ];
+
+  const prediction = run.prediction;
+  if (prediction) {
+    lines.push({
+      text: `  predict  ${getAlgorithmName(prediction.predicted)}  (${formatPercent(prediction.repeatRate * 100)} repeats, made in ${formatMilliseconds(prediction.predictMs)} before measuring)`,
+      tone: 'dim',
+    });
+  }
 
   for (const result of inAlgorithmOrder(run.algorithms)) {
     const tag = `[${TAGS[result.id] ?? result.id}]`;
@@ -55,6 +64,16 @@ export function runLogLines(run: CompressionRun): TerminalLine[] {
     text: `  verdict  ${getAlgorithmName(run.verdict.recommended)}  (best ratio: ${getAlgorithmName(run.verdict.bestByRatio)}, fastest: ${getAlgorithmName(run.verdict.bestBySpeed)})`,
     tone: 'accent',
   });
+  if (prediction) {
+    lines.push({
+      text: `  check    prediction ${prediction.correct ? 'RIGHT' : 'WRONG'}: smallest single method was ${getAlgorithmName(prediction.actualBest)}`,
+      tone: prediction.correct ? 'ok' : 'error',
+    });
+    lines.push({
+      text: `  adaptive ${prediction.adaptiveHelped ? 'beat' : 'did not beat'} ${getAlgorithmName(prediction.actualBest)} (${prediction.adaptiveSavingBytes >= 0 ? formatNumber(prediction.adaptiveSavingBytes) + ' bytes smaller' : formatNumber(-prediction.adaptiveSavingBytes) + ' bytes larger'})`,
+      tone: prediction.adaptiveHelped ? 'ok' : 'dim',
+    });
+  }
   lines.push({ text: `$ engine ${run.engineVersion} · done`, tone: 'command' });
   return lines;
 }

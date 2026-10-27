@@ -22,6 +22,13 @@ struct FileProfile {
     // Huffman gets close to it; a dictionary coder can beat it, because it
     // exploits repetition that a per-byte entropy figure cannot see.
     size_t entropyFloorBytes = 0;
+    // Size under an adaptive context model that predicts each byte from the
+    // one (order 1) or two (order 2) bytes before it. The gap between these
+    // and the order-0 floor is structure that only shows up in context, the
+    // kind a dictionary coder exploits. Each is a size a real arithmetic coder
+    // could reach, not a theoretical limit; see contextModelBytes.
+    size_t order1ModelBytes = 0;
+    size_t order2ModelBytes = 0;
     std::array<uint64_t, 256> histogram{};
 };
 
@@ -40,12 +47,13 @@ struct AlgorithmMeasurement {
     int compressRuns = 0;    // How many timed repetitions were averaged.
     int decompressRuns = 0;
     std::string detailsJson;  // Codec-specific object, already serialised.
+    std::string blocksJson;   // Adaptive only: the per-block choices, already serialised.
     std::string error;        // Empty unless the codec threw.
 };
 
 FileProfile profileBuffer(const std::vector<uint8_t>& input);
 
-// Runs one codec end to end. `id` is one of "huffman", "lzw", "lz77", "hybrid".
+// Runs one codec end to end. `id` is one of "huffman", "lzw", "lz77", "hybrid", "adaptive".
 AlgorithmMeasurement measureAlgorithm(const std::string& id, const std::vector<uint8_t>& input);
 
 const std::vector<std::string>& algorithmIds();

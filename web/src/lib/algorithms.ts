@@ -27,7 +27,10 @@ export interface AlgorithmProfile {
   implementationNotes: string[];
 }
 
-export const ALGORITHM_ORDER: AlgorithmId[] = ['huffman', 'lzw', 'lz77', 'hybrid'];
+export const ALGORITHM_ORDER: AlgorithmId[] = ['huffman', 'lzw', 'lz77', 'hybrid', 'adaptive'];
+
+/** The methods that apply one algorithm to the whole file; the adaptive codec is judged against these. */
+export const SINGLE_METHODS: AlgorithmId[] = ['huffman', 'lzw', 'lz77', 'hybrid'];
 
 /**
  * The three single-stage algorithms. Some charts show only these: the hybrid
@@ -169,6 +172,40 @@ export const ALGORITHM_PROFILES: Record<AlgorithmId, AlgorithmProfile> = {
       'Literals and match lengths share one alphabet, as in DEFLATE, so a single code tells the decoder both whether a match follows and how long it is. That replaces LZ77’s separate flag bit.',
       'Distances use DEFLATE’s grouping: 1 to 4 have a symbol each, and each power-of-two range beyond that is split into two, with the position inside the range sent as extra bits.',
       'Unlike real DEFLATE, the trees are stored directly rather than as canonical code lengths, and the whole file is one block. Both cost a little ratio and keep the format easy to follow.',
+    ],
+  },
+  adaptive: {
+    id: 'adaptive',
+    name: 'Adaptive',
+    colourVariable: '--series-adaptive',
+    tagline: 'Cuts the file into 64 KB blocks and uses whichever method suits each block best.',
+    family: 'Block-adaptive: a choice of method for each part of the file',
+    published: 'This project’s experiment, after the stored and compressed blocks of DEFLATE (Katz, 1993)',
+    exploits: 'Files whose parts are different kinds of data, such as text next to an image.',
+    howItWorks: [
+      'Cut the file into blocks of 64 KB. The last block holds whatever is left over.',
+      'Compress each block with all four methods above: Huffman, LZW, LZ77 and LZ77 + Huffman.',
+      'Keep whichever output is smallest. If none of them is smaller than the block itself, keep the block as it is ("stored"), so incompressible data costs only a few bytes.',
+      'Write a one-byte method number and the length before each block, so the decoder knows which decoder to run on it.',
+      'The decoder reads each block’s method, decodes it with that method, and joins the blocks back together.',
+    ],
+    strengths: [
+      'Wins on mixed files, where one fixed method is a poor fit for some parts: text, logs and compressed data side by side.',
+      'Never expands incompressible data by more than a few bytes per block, because such blocks are stored.',
+      'The choice is made by measuring, not guessing: every block really is compressed four ways.',
+    ],
+    limitations: [
+      'Slowest method here by design: compressing every block four times costs roughly the time of all four methods together.',
+      'Each block is compressed on its own, so a match cannot reach back into the previous block and LZW starts each block with a fresh dictionary. On a file that is one kind of data throughout, it usually comes out slightly larger than the best single method.',
+      'Block boundaries are fixed every 64 KB, not placed where the data actually changes kind, so a block that straddles two kinds of data gets one method for both.',
+    ],
+    timeComplexity: 'O(n) — four compressions of every block, so about the sum of the others',
+    spaceComplexity: 'O(n) — the output, plus one block’s four candidate outputs at a time',
+    implementationNotes: [
+      'Each block is compressed with the same encoder functions as the four methods above, unchanged, so the block outputs are exactly what those methods would produce on that block alone.',
+      'Ties go to the method listed first, so the same file always gives the same choices.',
+      'Each block costs 5 bytes of framing (method and length), and every block’s own stream keeps its header, so each block is checked as it is decoded.',
+      'The block map on the Results page shows the method chosen for every block of your file.',
     ],
   },
 };

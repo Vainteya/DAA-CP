@@ -11,6 +11,7 @@ import { rm } from 'node:fs/promises';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 
 import { analyzeFile, EngineMissingError } from '../lib/engine.js';
+import { checkPrediction } from '../lib/prediction.js';
 import { rankAlgorithms } from '../lib/ranking.js';
 import { addRun, keepOriginal } from '../lib/store.js';
 import type { CompressionRun, RunSource } from '../lib/types.js';
@@ -18,7 +19,10 @@ import { withSingleFile } from '../lib/uploads.js';
 
 export { maxUploadBytes } from '../lib/uploads.js';
 
-/** Measures the file at `path` with every codec, ranks the results and saves the run. */
+/**
+ * Measures the file at `path` with every codec, ranks the results, scores the
+ * engine's up-front prediction against them, and saves the run.
+ */
 export async function measureAndSave(
   path: string,
   fileName: string,
@@ -36,6 +40,7 @@ export async function measureAndSave(
     algorithms: report.algorithms,
     verdict: rankAlgorithms(report.algorithms),
     source,
+    prediction: checkPrediction(report.prediction, report.algorithms),
   };
   // Kept before the run is saved, so a run that says its upload is kept
   // always has it.

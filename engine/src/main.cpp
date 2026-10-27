@@ -5,7 +5,7 @@
 // stderr if something went wrong. It is also usable on its own, which is the
 // quickest way to check a result the dashboard shows.
 //
-//   compression-engine analyze <file>                  measure every codec
+//   compression-engine analyze <file>                  predict the winner, then measure every codec
 //   compression-engine compress <algo> <in> <out>      write a compressed file
 //   compression-engine decompress <algo> <in> <out>    restore a compressed file
 //   compression-engine pack <algo> <in> <out> [name]   write a self-contained .clab file
@@ -30,12 +30,13 @@
 #include "codecs.hpp"
 #include "generate.hpp"
 #include "json_writer.hpp"
+#include "predict.hpp"
 #include "registry.hpp"
 #include "trace.hpp"
 
 namespace {
 
-constexpr const char* kEngineVersion = "1.1.0";
+constexpr const char* kEngineVersion = "1.2.0";
 
 // Largest file `unpack` will restore unless told otherwise.
 constexpr uint64_t kDefaultRestoreLimit = 1ull << 30;
@@ -80,14 +81,36 @@ void printMeasurement(clab::JsonWriter& json, const clab::AlgorithmMeasurement& 
     json.field("decompressRuns", static_cast<unsigned long long>(measurement.decompressRuns));
     json.key("details");
     json.raw(measurement.detailsJson);
+    if (!measurement.blocksJson.empty()) {
+        json.key("blocks");
+        json.raw(measurement.blocksJson);
+    }
     if (!measurement.error.empty()) {
         json.field("error", measurement.error);
     }
     json.endObject();
 }
 
+void printPrediction(clab::JsonWriter& json, const clab::Prediction& prediction) {
+    json.beginObject();
+    json.field("predicted", prediction.predicted);
+    json.field("rule", prediction.rule);
+    json.field("repeatRate", prediction.repeatRate);
+    json.field("entropyBitsPerByte", prediction.entropyBitsPerByte);
+    json.field("blocks", static_cast<unsigned long long>(prediction.blocks));
+    json.field("blockEntropyMin", prediction.blockEntropyMin);
+    json.field("blockEntropyMax", prediction.blockEntropyMax);
+    json.field("adaptiveExpectedToHelp", prediction.adaptiveExpectedToHelp);
+    json.field("adaptiveRule", prediction.adaptiveRule);
+    json.field("predictMs", prediction.predictMs);
+    json.endObject();
+}
+
 int runAnalyze(const std::string& path) {
     const std::vector<uint8_t> input = readFile(path);
+    // The prediction is made first, from the bytes alone, so nothing it says
+    // can have been influenced by the measurements that follow.
+    const clab::Prediction prediction = clab::predictBestMethod(input);
     const clab::FileProfile profile = clab::profileBuffer(input);
 
     clab::JsonWriter json;
@@ -100,6 +123,8 @@ int runAnalyze(const std::string& path) {
     json.field("distinctByteValues", static_cast<unsigned long long>(profile.distinctByteValues));
     json.field("shannonEntropyBitsPerByte", profile.shannonEntropyBitsPerByte);
     json.field("entropyFloorBytes", static_cast<unsigned long long>(profile.entropyFloorBytes));
+    json.field("order1ModelBytes", static_cast<unsigned long long>(profile.order1ModelBytes));
+    json.field("order2ModelBytes", static_cast<unsigned long long>(profile.order2ModelBytes));
     json.key("histogram");
     json.beginArray();
     for (const uint64_t count : profile.histogram) {
@@ -107,6 +132,9 @@ int runAnalyze(const std::string& path) {
     }
     json.endArray();
     json.endObject();
+
+    json.key("prediction");
+    printPrediction(json, prediction);
 
     json.key("algorithms");
     json.beginArray();
@@ -208,6 +236,14 @@ std::vector<std::pair<std::string, std::vector<uint8_t>>> selfTestCases() {
     }
     cases.emplace_back("two megabytes of mixed runs", dictionaryFiller);
 
+    // Prose, then noise, then a partial block: the adaptive codec should pick
+    // a different method for different blocks, including storing the noise.
+    std::vector<uint8_t> mixedBlocks(prose.begin(), prose.end());
+    mixedBlocks.resize(150000, ' ');
+    state = 0x2545F491u;
+    for (size_t i = 0; i < 70000; ++i) mixedBlocks.push_back(static_cast<uint8_t>(nextRandom(state) & 0xFFu));
+    cases.emplace_back("text, noise and a partial block", mixedBlocks);
+
     return cases;
 }
 
@@ -302,8 +338,8 @@ int runSelfTest() {
 void printUsage() {
     std::cerr << "usage:\n"
               << "  compression-engine analyze <file>\n"
-              << "  compression-engine compress <huffman|lzw|lz77|hybrid> <input> <output>\n"
-              << "  compression-engine decompress <huffman|lzw|lz77|hybrid> <input> <output>\n"
+              << "  compression-engine compress <huffman|lzw|lz77|hybrid|adaptive> <input> <output>\n"
+              << "  compression-engine decompress <huffman|lzw|lz77|hybrid|adaptive> <input> <output>\n"
               << "  compression-engine pack <algorithm> <input> <output.clab> [original-name]\n"
               << "  compression-engine unpack <input.clab> <output> [max-bytes]\n"
               << "  compression-engine generate <text|repetitive|random> <bytes> <seed> <output>\n"

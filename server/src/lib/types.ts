@@ -1,10 +1,24 @@
 // The API contract. `web/src/lib/types.ts` mirrors this file; docs/API.md
 // describes every field in prose.
 
-export type AlgorithmId = 'huffman' | 'lzw' | 'lz77' | 'hybrid';
+export type AlgorithmId = 'huffman' | 'lzw' | 'lz77' | 'hybrid' | 'adaptive';
 
 /** Every codec the engine implements, in the order the dashboard shows them. */
-export const ALGORITHM_IDS: AlgorithmId[] = ['huffman', 'lzw', 'lz77', 'hybrid'];
+export const ALGORITHM_IDS: AlgorithmId[] = ['huffman', 'lzw', 'lz77', 'hybrid', 'adaptive'];
+
+/**
+ * The methods that apply one algorithm to the whole file. The predictor picks
+ * among these, and the adaptive codec is judged against the best of them.
+ */
+export const SINGLE_METHOD_IDS: AlgorithmId[] = ['huffman', 'lzw', 'lz77', 'hybrid'];
+
+/** What the adaptive codec chose for one 64 KB block. */
+export interface AdaptiveBlock {
+  method: 'stored' | 'huffman' | 'lzw' | 'lz77' | 'hybrid';
+  originalBytes: number;
+  /** The block's payload plus its 5 bytes of framing. */
+  compressedBytes: number;
+}
 
 /** What one codec did with one file. Every number here is measured, not estimated. */
 export interface AlgorithmResult {
@@ -27,6 +41,8 @@ export interface AlgorithmResult {
   decompressRuns: number;
   /** Codec-specific counters, e.g. LZ77 match counts. Shape varies by codec. */
   details: Record<string, number>;
+  /** Adaptive only: the method chosen for each block, in file order. */
+  blocks?: AdaptiveBlock[];
   /** Present only when the codec failed; the other numbers are then meaningless. */
   error?: string;
 }
@@ -38,8 +54,43 @@ export interface FileProfile {
   shannonEntropyBitsPerByte: number;
   /** Smallest size an order-0 entropy coder could reach for this byte distribution. */
   entropyFloorBytes: number;
+  /**
+   * Size under an adaptive context model predicting each byte from the one or
+   * two bytes before it: a size a real arithmetic coder could reach. Absent on
+   * runs from engines before 1.2.0.
+   */
+  order1ModelBytes?: number;
+  order2ModelBytes?: number;
   /** Occurrences of each byte value, indexed 0-255. */
   histogram: number[];
+}
+
+/** What the engine predicted from the bytes alone, before measuring anything. */
+export interface EnginePrediction {
+  predicted: AlgorithmId;
+  /** The rule that fired, as a sentence. */
+  rule: string;
+  /** Share of bytes covered by repeats found within a 32 KB window, 0-1. */
+  repeatRate: number;
+  entropyBitsPerByte: number;
+  blocks: number;
+  blockEntropyMin: number;
+  blockEntropyMax: number;
+  adaptiveExpectedToHelp: boolean;
+  adaptiveRule: string;
+  predictMs: number;
+}
+
+/** The prediction, checked against what the measurements actually showed. */
+export interface PredictionCheck extends EnginePrediction {
+  /** The single-method codec that produced the smallest output. */
+  actualBest: AlgorithmId;
+  correct: boolean;
+  /** Whether the adaptive codec came out smaller than the best single method. */
+  adaptiveHelped: boolean;
+  adaptiveCorrect: boolean;
+  /** Best single method's size minus the adaptive size: positive when adaptive won. */
+  adaptiveSavingBytes: number;
 }
 
 export interface AlgorithmScore {
@@ -84,12 +135,14 @@ export interface CompressionRun {
   verdict: Verdict;
   /** Absent on runs saved before samples existed, which were all uploads. */
   source?: RunSource;
+  /** Absent on runs from engines before 1.2.0, or where a codec failed. */
+  prediction?: PredictionCheck;
 }
 
 // ---------------------------------------------------------------------------
 // Sample files
 
-export type SampleId = 'text' | 'repetitive' | 'random' | 'compressed';
+export type SampleId = 'text' | 'repetitive' | 'random' | 'compressed' | 'mixed';
 
 export interface SampleDescription {
   id: SampleId;
@@ -125,5 +178,6 @@ export type GeneratedDataKind = 'text' | 'repetitive' | 'random';
 export interface EngineReport {
   engineVersion: string;
   file: FileProfile;
+  prediction?: EnginePrediction;
   algorithms: AlgorithmResult[];
 }

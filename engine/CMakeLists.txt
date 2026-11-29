@@ -25,6 +25,7 @@ add_executable(compression-engine
   src/lz77.cpp
   src/hybrid.cpp
   src/adaptive.cpp
+  src/smart.cpp
   src/predict.cpp
   src/registry.cpp
   src/archive.cpp

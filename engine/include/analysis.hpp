@@ -48,6 +48,7 @@ struct AlgorithmMeasurement {
     int decompressRuns = 0;
     std::string detailsJson;  // Codec-specific object, already serialised.
     std::string blocksJson;   // Adaptive only: the per-block choices, already serialised.
+    std::string partsJson;    // Smart only: JSON array, one entry per part, with the after-the-fact check.
     std::string error;        // Empty unless the codec threw.
 };
 

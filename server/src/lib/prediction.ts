@@ -40,7 +40,7 @@ export function checkPrediction(
   const adaptiveSavingBytes = actual.compressedBytes - adaptive!.compressedBytes;
   const adaptiveHelped = adaptiveSavingBytes > 0;
 
-  return {
+  const check: PredictionCheck = {
     ...prediction,
     actualBest: actual.id,
     correct: prediction.predicted === actual.id,
@@ -48,4 +48,11 @@ export function checkPrediction(
     adaptiveCorrect: prediction.adaptiveExpectedToHelp === adaptiveHelped,
     adaptiveSavingBytes,
   };
+
+  const smart = results.find((result) => result.id === 'smart');
+  if (usable(smart)) {
+    check.smartSavingBytes = actual.compressedBytes - smart!.compressedBytes;
+    check.smartHelped = check.smartSavingBytes > 0;
+  }
+  return check;
 }

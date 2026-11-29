@@ -2,6 +2,7 @@
 //
 // 1. Can a cheap look at a file predict which single method will win?
 // 2. Does choosing a method per 64 KB block beat the best single method?
+// 3. Does cutting only where the data changes (the smart codec) beat it?
 //
 // Every figure here is a count over saved runs, each of which carries its own
 // prediction (made before measuring) and its own measured sizes. Nothing is
@@ -35,6 +36,8 @@ export function ResearchSummary({ runs }: { runs: CompressionRun[] }) {
   const predictedRight = scored.filter((run) => run.prediction.correct).length;
   const adaptiveRight = scored.filter((run) => run.prediction.adaptiveCorrect).length;
   const adaptiveWon = scored.filter((run) => run.prediction.adaptiveHelped);
+  const smartScored = scored.filter((run) => run.prediction.smartSavingBytes !== undefined);
+  const smartWon = smartScored.filter((run) => run.prediction.smartHelped);
 
   return (
     <div className="stack">
@@ -78,7 +81,7 @@ export function ResearchSummary({ runs }: { runs: CompressionRun[] }) {
         </p>
       ) : (
         <>
-          <div className="grid-three">
+          <div className="grid-two">
             <div className="stat">
               <div className="stat__label">Winner predicted correctly</div>
               <div className="stat__value">{share(predictedRight, total)}</div>
@@ -100,11 +103,19 @@ export function ResearchSummary({ runs }: { runs: CompressionRun[] }) {
                 {formatNumber(adaptiveRight)} of {formatNumber(total)} files
               </div>
             </div>
+            <div className="stat">
+              <div className="stat__label">Smart beat the best single method</div>
+              <div className="stat__value">{share(smartWon.length, smartScored.length)}</div>
+              <div className="stat__note">
+                {formatNumber(smartWon.length)} of {formatNumber(smartScored.length)} files
+                {smartScored.length < total ? ' (runs from before Smart existed are left out)' : ''}
+              </div>
+            </div>
           </div>
 
           <div className="table-wrap">
             <table>
-              <caption>Each file, newest first. Adaptive is compared with the best single method on that file.</caption>
+              <caption>Each file, newest first. Adaptive and Smart are compared with the best single method on that file.</caption>
               <thead>
                 <tr>
                   <th scope="col">File</th>
@@ -112,6 +123,7 @@ export function ResearchSummary({ runs }: { runs: CompressionRun[] }) {
                   <th scope="col">Measured winner</th>
                   <th scope="col">Prediction</th>
                   <th scope="col" className="numeric">Adaptive vs best single</th>
+                  <th scope="col" className="numeric">Smart vs best single</th>
                 </tr>
               </thead>
               <tbody>
@@ -119,6 +131,10 @@ export function ResearchSummary({ runs }: { runs: CompressionRun[] }) {
                   const prediction = run.prediction;
                   const baseline = bestSingleBytes(run, prediction);
                   const change = baseline > 0 ? (100 * prediction.adaptiveSavingBytes) / baseline : 0;
+                  const smartChange =
+                    baseline > 0 && prediction.smartSavingBytes !== undefined
+                      ? (100 * prediction.smartSavingBytes) / baseline
+                      : undefined;
                   return (
                     <tr key={run.id}>
                       <th scope="row">
@@ -133,6 +149,15 @@ export function ResearchSummary({ runs }: { runs: CompressionRun[] }) {
                       </td>
                       <td className="numeric">
                         {change > 0 ? `${formatPercent(change)} smaller` : `${formatPercent(-change)} larger`}
+                      </td>
+                      <td className="numeric">
+                        {smartChange === undefined
+                          ? 'not measured'
+                          : smartChange > 0
+                            ? `${formatPercent(smartChange)} smaller`
+                            : smartChange === 0
+                              ? 'same size'
+                              : `${formatPercent(-smartChange)} larger`}
                       </td>
                     </tr>
                   );

@@ -7,14 +7,17 @@ Design and Analysis of Algorithms course project · Vainteya Patole
 Upload a file and this application compresses it four times — once with Huffman coding, once
 with LZW, once with LZ77, and once with LZ77 followed by Huffman coding (the combination inside
 ZIP and gzip) — plus a fifth time with a block-adaptive codec that picks the best of those four
-for each 64 KB block — then reports what each one actually achieved: compressed size, compression ratio,
+for each 64 KB block, and a sixth with a smart codec that cuts the file only where the data
+changes and runs one predicted method per part — then reports what each one actually achieved: compressed size, compression ratio,
 space saved, time taken, and whether decompressing the output reproduced the original file byte
 for byte. It then says which method won for that file, and why.
 
 All of it is implemented from scratch in C++. No compression library is involved,
 and no result anywhere in the application is a sample, a placeholder or an estimate: every
 number comes from compressing a file you chose. The one calculated figure, the context-model sizes
-on the Results page, is labelled as calculated wherever it appears.
+on the Results page, is labelled as calculated wherever it appears. The smart codec's model and
+its cutting setting were trained offline on public files by a script in this repository, which
+reproduces them; every size it produces is still measured on your file.
 
 ![The three algorithms compared on one file](docs/images/results-page.png)
 
@@ -41,17 +44,28 @@ output, with separate trees for literals and match lengths and for match distanc
 does. It goes everywhere the other three go, and its results are shown as they are: it usually
 wins on text and logs, and it loses on very short files and on data with nothing to remove.
 
-**Research features.** Three additions that go past a plain comparison:
+**Research features.** Four additions that go past a plain comparison:
 
 - *Block-adaptive compression.* The file is cut into 64 KB blocks and each block gets whichever
   of the four methods made it smallest, or is stored as it is when none helps. The Results page
   shows the block map and how the total compares with the best single method. On the mixed
   sample it wins by about 5%; on files that are one kind of data throughout it ties or loses
   slightly, because each block starts with no history. Both outcomes are shown as measured.
-- *Best-method prediction.* Before any method runs, the engine guesses the winner from two cheap
-  facts about the file (how much of it repeats, and its byte entropy) and guesses whether the
-  adaptive codec will help. The guess is then scored against the measured winner, and the
-  History page counts how often it was right.
+- *Best-method prediction.* Before any method runs, the engine guesses the winner from four cheap
+  facts about the file (its byte entropy, how much of it repeats, how much is text, how much is
+  zero bytes) using a small decision tree trained on the public Silesia corpus and 74 everyday
+  files, and guesses whether the adaptive codec will help. The guess is then scored against the
+  measured winner, and the History page counts how often it was right. The training found that
+  LZ77 + Huffman was best on 1,102 of 1,108 regions it measured, so the tree always picks it; on
+  files it never saw, that was right for 82 of 86, against 74 of 86 for the hand-written rule it
+  replaced. `docs/PREDICTOR_TRAINING.md` has the report.
+- *Smart compression.* The file is read in 16 KB windows and cut only where its byte statistics
+  change, so text, an image and more text become three parts, while a file that is one kind of
+  data stays whole. Each part is compressed once, with the predicted method, or stored if that
+  is smaller. On 74 everyday files that played no part in tuning it, it came out 0.9% smaller in
+  total than the best single method, where fixed 64 KB blocks came out 3.2% larger, and it runs
+  one compression per part instead of four per block. Results shows where it cut, and checks
+  every pick against all four methods afterwards.
 - *Context-model sizes.* Next to the order-0 entropy floor, Results shows the size an adaptive
   order-1 and order-2 context model would reach (predicting each byte from the one or two before
   it). These are calculated, not produced by any method here, and are labelled that way. They
@@ -156,6 +170,7 @@ algorithms can be exercised from a terminal without starting a server:
 ./engine/bin/compression-engine decompress hybrid out.hyb restored.txt
 ./engine/bin/compression-engine pack lz77 in.txt in.txt.lz77.clab   # self-contained archive
 ./engine/bin/compression-engine unpack in.txt.lz77.clab restored.txt
+./engine/bin/compression-engine compress smart in.bin out.smt  # cut where the data changes
 ./engine/bin/compression-engine trace huffman word.txt  # every step, as JSON
 ./engine/bin/compression-engine selftest                # round-trip every codec
 ```
@@ -167,6 +182,17 @@ clearing the history, deletes its file too.
 
 See [docs/API.md](docs/API.md) for the endpoints and [docs/ALGORITHMS.md](docs/ALGORITHMS.md)
 for the file formats and implementation notes.
+
+**Retraining the predictor.** The smart codec's decision tree and its cutting setting live in
+`engine/include/predictor_model.hpp`, written by a script that has the engine measure real files:
+
+```bash
+node scripts/train-predictor.mjs --tune <silesia-folder> --test <everyday-folder> --write
+npm run build:engine
+```
+
+The Silesia corpus is public (a mirror is at github.com/MiloszKrajewski/SilesiaCorpus). The
+script prints its report and saves it to `docs/PREDICTOR_TRAINING.md`.
 
 ---
 
@@ -191,7 +217,7 @@ Two suites run:
   with an explanation, that the history survives concurrent uploads, and that the ranking logic
   behaves at its edges. It downloads every sample with every method and restores it byte for
   byte; round-trips empty input, a single character, every byte value, random binary, UTF-8 and
-  a repeat at the edge of the LZ77 window through the `.clab` format for all five methods; checks
+  a repeat at the edge of the LZ77 window through the `.clab` format for all six methods; checks
   that damaged, truncated and tampered archives are refused; and checks the visualizer traces
   against the engine.
 

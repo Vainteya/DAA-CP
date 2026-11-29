@@ -193,18 +193,78 @@ are reported as measured.
 `engine/src/predict.cpp`. Runs before any codec, and its guess is scored by the server against
 the measured sizes (`server/src/lib/prediction.ts`).
 
-**Which single method wins.** One greedy pass of a single-candidate hash search (4-byte minimum,
-32 KB window, matches up to 258 bytes) estimates what share of the file is covered by repeats.
-Under 10% predicts Huffman; otherwise LZ77 + Huffman. LZ77 alone and LZW are never predicted, so
-whenever one of them wins the prediction counts as wrong.
+**Which single method wins.** Four cheap facts about the file, each from one pass: order-0
+entropy, the share covered by repeats (one greedy pass of a single-candidate hash search: 4-byte
+minimum, 32 KB window, matches up to 258 bytes), the share of printable text and the share of
+zero bytes. They go through a small decision tree in `engine/include/predictor_model.hpp`, which
+`scripts/train-predictor.mjs` writes.
+
+**How the tree was trained.** The engine measured 1,108 regions of 256 KB from 86 files: the 12
+files of the Silesia corpus and 74 everyday files (images, archives, fonts, code, JSON, shared
+libraries, WebAssembly). The tree may ask up to three questions. It is built to lose as few bytes
+as possible against the best method on each region, not just to be right most often, and every
+file counts equally. It is tested with grouped six-fold cross-validation, so every score is for
+files the tree never saw. `docs/PREDICTOR_TRAINING.md` is the report.
+
+**What it found.** No question was worth asking: LZ77 + Huffman was the best of the four on
+1,102 of the 1,108 regions, and the six exceptions saved too little for any feature to separate
+them. So the trained tree always answers LZ77 + Huffman. On unseen whole files it was right on 82
+of 86, against 74 of 86 for the hand-written rule it replaced (under 10% repeats means Huffman).
+The samples here include random bytes, where Huffman does win among the single methods, so the
+prediction is wrong on that sample. That is the honest cost of training on real files.
 
 **Whether adaptive helps.** Predicted yes when any 64 KB block has an order-0 entropy of 7.9 bits
 per byte or more (it can be stored for 5 bytes, where every method adds overhead), or when the
-block entropies differ by 2 bits per byte or more (the parts want different methods).
+block entropies differ by 2 bits per byte or more (the parts want different methods). These
+thresholds come from reasoning about the methods and were checked against the built-in samples
+while they were written, so their accuracy on the samples flatters them; the History page can
+count uploads only.
 
-The thresholds come from reasoning about the methods, but they were checked against the built-in
-samples while they were written, and the random-looking-block rule was added after seeing those
-runs. Its accuracy on the samples therefore flatters it; the History page can count uploads only.
+---
+
+## Smart (cut where the data changes)
+
+`engine/src/smart.cpp`. Answers the two weaknesses of the adaptive codec: it is slow, and its
+fixed 64 KB cuts make files that are one kind of data come out larger.
+
+**Where to cut.** The input is read in 16 KB windows. Each window's byte counts are compared with
+those of the part built so far:
+
+```
+saving = bits(part + window) - bits(part) - bits(window)
+bits(counts) = sum over byte values of count * log2(total / count)
+```
+
+That is how many bits a byte-frequency code would save by giving the window its own statistics.
+A new part starts when the saving is at least 1,024 bytes. A file that is text throughout stays
+one part; text, then an image, then text again becomes three.
+
+**Which method.** Each part's four features go through the trained tree, and only that method
+runs. If its output is not smaller than the part, the part is stored as it is, at no extra cost.
+
+**Format** after the 12-byte prologue (`SMT1`): per part a 1-byte method (`0` stored, `1` Huffman,
+`2` LZW, `3` LZ77, `4` LZ77 + Huffman), the part's original length (4 bytes), its payload length
+(4 bytes), and the payload. Every part's decoded length is checked.
+
+**How the setting was chosen.** `scripts/train-predictor.mjs` measured real sizes for 16 pairs of
+settings (saving needed 512 to 4,096 bytes, smallest part 0 to 128 KB) on the Silesia corpus
+only, picked the smallest total, and then reported the same settings on the 74 everyday files,
+which played no part in choosing:
+
+| On | Best single method | Adaptive (64 KB, all four) | Smart |
+|---|---|---|---|
+| Silesia corpus (tuning) | 100% | 103.3% | 98.5% |
+| Everyday files (test) | 100% | 103.2% | 99.1% |
+
+Sizes are totals relative to the best single method on each whole file. Smart ran one
+compression per part instead of four per 64 KB block. It is not always better: on 3 of the 74
+everyday files it came out more than 1% larger than the best single method, once because a cut
+threw away LZ77 history the byte counts could not see, and twice because LZW was the best method
+for a table of numbers and the tree picked LZ77 + Huffman.
+
+**The check on the Results page.** After the timed run, every part is also compressed with all
+four methods, so the page can show whether each pick was really the best. That check is not part
+of the measured time.
 
 ---
 
@@ -232,7 +292,7 @@ offset    size  field
 0         4     magic "CLAB"
 4         1     format version, 1
 5         1     length L of the method id
-6         L     method id: "huffman", "lzw", "lz77", "hybrid" or "adaptive"
+6         L     method id: "huffman", "lzw", "lz77", "hybrid", "adaptive" or "smart"
 6+L       2     length N of the original file name, little-endian
 8+L       N     original file name, UTF-8 (at most 1024 bytes)
 8+L+N     4     CRC-32 of the original, little-endian

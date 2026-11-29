@@ -86,7 +86,7 @@ export const SAMPLES: SampleDescription[] = [
     description:
       'Four kinds of data back to back, 128 KB of each: English-like text, a server log, random bytes, and a slice of gzip output. Like a document with a log pasted in and a photo attached.',
     expectation:
-      'No single method suits every part, which is the case the adaptive codec is for: it should beat the best single method here, while on the other samples it should roughly tie or lose slightly.',
+      'No single method suits every part, which is the case the adaptive and smart codecs are for: both should beat the best single method here. On the other samples Adaptive should roughly tie or lose slightly, while Smart keeps the file in one part and should tie.',
     approximateBytes: 4 * MIXED_PART_BYTES,
     freshEachTime: false,
   },

@@ -33,6 +33,7 @@ const sourceFiles = [
   'lz77.cpp',
   'hybrid.cpp',
   'adaptive.cpp',
+  'smart.cpp',
   'predict.cpp',
   'registry.cpp',
   'archive.cpp',

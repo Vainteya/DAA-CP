@@ -27,9 +27,9 @@ export interface AlgorithmProfile {
   implementationNotes: string[];
 }
 
-export const ALGORITHM_ORDER: AlgorithmId[] = ['huffman', 'lzw', 'lz77', 'hybrid', 'adaptive'];
+export const ALGORITHM_ORDER: AlgorithmId[] = ['huffman', 'lzw', 'lz77', 'hybrid', 'adaptive', 'smart'];
 
-/** The methods that apply one algorithm to the whole file; the adaptive codec is judged against these. */
+/** The methods that apply one algorithm to the whole file; the adaptive and smart codecs are judged against these. */
 export const SINGLE_METHODS: AlgorithmId[] = ['huffman', 'lzw', 'lz77', 'hybrid'];
 
 /**
@@ -206,6 +206,41 @@ export const ALGORITHM_PROFILES: Record<AlgorithmId, AlgorithmProfile> = {
       'Ties go to the method listed first, so the same file always gives the same choices.',
       'Each block costs 5 bytes of framing (method and length), and every block’s own stream keeps its header, so each block is checked as it is decoded.',
       'The block map on the Results page shows the method chosen for every block of your file.',
+    ],
+  },
+  smart: {
+    id: 'smart',
+    name: 'Smart',
+    colourVariable: '--series-smart',
+    tagline: 'Cuts the file only where the data changes, and runs just the one method a trained model picks for each part.',
+    family: 'Content-aware: parts follow the data, one predicted method per part',
+    published: 'This project’s experiment. The model is trained on the public Silesia corpus (Deorowicz, 2003) and a set of everyday files',
+    exploits: 'Files that change kind partway through, such as an archive of code and images, or a program with data inside it.',
+    howItWorks: [
+      'Read the file in windows of 16 KB and count how often each byte value appears in each window.',
+      'Compare each window with the part built so far. If giving the window its own byte statistics would save at least about 1 KB, the data has changed, so a new part starts there. Otherwise the window joins the part.',
+      'For each part, measure four cheap facts (entropy, how much repeats, how much is text, how much is zero bytes) and ask a small decision tree which method to use.',
+      'Compress the part with that one method only. If the output is not smaller than the part, store the part as it is instead, which costs no extra work.',
+      'Write each part’s method, its length and its compressed length, so the decoder can undo every part with the right method.',
+    ],
+    strengths: [
+      'A file that is one kind of data throughout stays one part, so it does not pay the cost that fixed 64 KB blocks do.',
+      'A file that changes kind gets a cut near each change, so each kind of data gets its own Huffman tables.',
+      'Runs one method per part instead of four per block, so it is much faster than the adaptive codec.',
+      'The model was trained and tested on public files; the Results page also checks every part afterwards against all four methods, so you can see whether the pick was right on your file.',
+    ],
+    limitations: [
+      'The cut is an estimate from byte counts. It does not see the LZ77 history a cut throws away, so now and then a cut makes a file larger, which the training report shows.',
+      'Cuts fall on 16 KB window edges, so a cut can be up to 16 KB away from where the data actually changes.',
+      'The model is only as good as the files it was trained on. On those files it learned that LZ77 + Huffman, with storing as a fallback, was always the best bet, so in practice the cuts do most of the work.',
+    ],
+    timeComplexity: 'O(n) — one pass to find the cuts, then one compression of each part',
+    spaceComplexity: 'O(n) — the output, plus one part at a time',
+    implementationNotes: [
+      'The cutting rule compares bits(part + window) with bits(part) + bits(window), where bits is the size of a byte-frequency code for those counts.',
+      'The saving needed for a cut (1 KB) was chosen by measuring several settings on the Silesia corpus, then checked on everyday files that played no part in choosing it. scripts/train-predictor.mjs reproduces this, and docs/PREDICTOR_TRAINING.md has its report.',
+      'Each part costs 9 bytes of framing (method, length and compressed length), and every part’s own stream keeps its header, so each part is checked as it is decoded.',
+      'The part map on the Results page shows every part, what the model picked, and what trying all four methods afterwards found.',
     ],
   },
 };

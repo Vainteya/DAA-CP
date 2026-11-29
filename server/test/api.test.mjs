@@ -42,7 +42,7 @@ test('health reports a built engine and its limits', async () => {
   const health = await response.json();
   assert.equal(health.engineBuilt, true, 'the engine must be built before the tests run');
   assert.equal(health.status, 'ok');
-  assert.deepEqual(health.algorithms, ['huffman', 'lzw', 'lz77', 'hybrid', 'adaptive']);
+  assert.deepEqual(health.algorithms, ['huffman', 'lzw', 'lz77', 'hybrid', 'adaptive', 'smart']);
   assert.ok(health.maxUploadBytes > 0);
 });
 
@@ -56,7 +56,7 @@ test('compressing a real file returns measured results for every method', async 
   assert.equal(run.file.histogram.length, 256);
   assert.ok(run.file.shannonEntropyBitsPerByte > 0);
 
-  assert.equal(run.algorithms.length, 5);
+  assert.equal(run.algorithms.length, 6);
   for (const algorithm of run.algorithms) {
     assert.equal(algorithm.lossless, true, `${algorithm.id} must round-trip exactly`);
     assert.equal(algorithm.error, undefined);
@@ -71,7 +71,7 @@ test('compressing a real file returns measured results for every method', async 
     );
   }
 
-  assert.ok(['huffman', 'lzw', 'lz77', 'hybrid', 'adaptive'].includes(run.verdict.recommended));
+  assert.ok(['huffman', 'lzw', 'lz77', 'hybrid', 'adaptive', 'smart'].includes(run.verdict.recommended));
   assert.ok(run.verdict.summary.length > 0);
   // A dictionary coder should beat a per-byte entropy coder on text this
   // repetitive. If this ever fails, something is wrong with the codecs.

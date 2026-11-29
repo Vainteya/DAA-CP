@@ -13,6 +13,12 @@
 //   compression-engine generate <kind> <bytes> <seed> <out>
 //                                                      write test data for the samples
 //   compression-engine trace <algo> <file>             every step on a short input
+//   compression-engine blockstats <file> <window-bytes>
+//                                                      per window: features and every method's size,
+//                                                      one JSON line each (training data for the predictor)
+//   compression-engine segment <file> <split-bytes> [min-part-bytes]
+//                                                      where the smart codec would cut, and every
+//                                                      method's size on each part, one JSON line each
 //   compression-engine selftest                        round-trip the codecs
 //   compression-engine version
 
@@ -36,7 +42,7 @@
 
 namespace {
 
-constexpr const char* kEngineVersion = "1.2.0";
+constexpr const char* kEngineVersion = "1.3.0";
 
 // Largest file `unpack` will restore unless told otherwise.
 constexpr uint64_t kDefaultRestoreLimit = 1ull << 30;
@@ -85,6 +91,10 @@ void printMeasurement(clab::JsonWriter& json, const clab::AlgorithmMeasurement& 
         json.key("blocks");
         json.raw(measurement.blocksJson);
     }
+    if (!measurement.partsJson.empty()) {
+        json.key("parts");
+        json.raw(measurement.partsJson);
+    }
     if (!measurement.error.empty()) {
         json.field("error", measurement.error);
     }
@@ -97,6 +107,8 @@ void printPrediction(clab::JsonWriter& json, const clab::Prediction& prediction)
     json.field("rule", prediction.rule);
     json.field("repeatRate", prediction.repeatRate);
     json.field("entropyBitsPerByte", prediction.entropyBitsPerByte);
+    json.field("textShare", prediction.textShare);
+    json.field("zeroShare", prediction.zeroShare);
     json.field("blocks", static_cast<unsigned long long>(prediction.blocks));
     json.field("blockEntropyMin", prediction.blockEntropyMin);
     json.field("blockEntropyMax", prediction.blockEntropyMax);
@@ -150,6 +162,69 @@ int runAnalyze(const std::string& path) {
 
 using clab::compressWith;
 using clab::decompressWith;
+
+// One JSON line per window: the predictor's four features, what the tree
+// predicts, and the real size of the window compressed alone by each method.
+// scripts/train-predictor.mjs reads this to train and test the tree.
+int runBlockStats(const std::string& path, size_t windowBytes) {
+    if (windowBytes == 0) throw std::runtime_error("window-bytes must be greater than 0");
+    const std::vector<uint8_t> input = readFile(path);
+    for (const clab::WindowFeatures& window : clab::windowFeatures(input, windowBytes)) {
+        const std::vector<uint8_t> block(input.begin() + static_cast<std::ptrdiff_t>(window.start),
+                                         input.begin() + static_cast<std::ptrdiff_t>(window.start + window.bytes));
+        clab::JsonWriter json;
+        json.beginObject();
+        json.field("start", static_cast<unsigned long long>(window.start));
+        json.field("bytes", static_cast<unsigned long long>(window.bytes));
+        json.field("entropy", window.entropy);
+        json.field("repeatRate", window.repeatRate);
+        json.field("textShare", window.textShare);
+        json.field("zeroShare", window.zeroShare);
+        json.field("predicted", std::string(clab::adaptiveBlockMethodId(clab::predictWindowMethod(window))));
+        json.key("sizes");
+        json.beginObject();
+        json.field("stored", static_cast<unsigned long long>(block.size()));
+        json.field("huffman", static_cast<unsigned long long>(clab::huffmanCompress(block).size()));
+        json.field("lzw", static_cast<unsigned long long>(clab::lzwCompress(block).size()));
+        json.field("lz77", static_cast<unsigned long long>(clab::lz77Compress(block).size()));
+        json.field("hybrid", static_cast<unsigned long long>(clab::hybridCompress(block).size()));
+        json.endObject();
+        json.endObject();
+        std::cout << json.str() << "\n";
+    }
+    return 0;
+}
+
+// One JSON line per part the smart codec would cut the file into at this
+// split threshold, with the real size of that part under each method, so
+// scripts/train-predictor.mjs can measure a threshold without guessing.
+int runSegment(const std::string& path, double splitSavingBytes, size_t minPartBytes) {
+    const std::vector<uint8_t> input = readFile(path);
+    for (const clab::SmartPart& part : clab::planSmartParts(input, splitSavingBytes, minPartBytes)) {
+        const std::vector<uint8_t> bytes(input.begin() + static_cast<std::ptrdiff_t>(part.start),
+                                         input.begin() + static_cast<std::ptrdiff_t>(part.start + part.originalBytes));
+        clab::JsonWriter json;
+        json.beginObject();
+        json.field("start", static_cast<unsigned long long>(part.start));
+        json.field("bytes", static_cast<unsigned long long>(part.originalBytes));
+        json.field("entropy", part.features.entropy);
+        json.field("repeatRate", part.features.repeatRate);
+        json.field("textShare", part.features.textShare);
+        json.field("zeroShare", part.features.zeroShare);
+        json.field("predicted", std::string(clab::adaptiveBlockMethodId(part.predicted)));
+        json.key("sizes");
+        json.beginObject();
+        json.field("stored", static_cast<unsigned long long>(bytes.size()));
+        json.field("huffman", static_cast<unsigned long long>(clab::huffmanCompress(bytes).size()));
+        json.field("lzw", static_cast<unsigned long long>(clab::lzwCompress(bytes).size()));
+        json.field("lz77", static_cast<unsigned long long>(clab::lz77Compress(bytes).size()));
+        json.field("hybrid", static_cast<unsigned long long>(clab::hybridCompress(bytes).size()));
+        json.endObject();
+        json.endObject();
+        std::cout << json.str() << "\n";
+    }
+    return 0;
+}
 
 void printArchiveInfo(const clab::ArchiveInfo& info, bool verified) {
     clab::JsonWriter json;
@@ -243,6 +318,16 @@ std::vector<std::pair<std::string, std::vector<uint8_t>>> selfTestCases() {
     state = 0x2545F491u;
     for (size_t i = 0; i < 70000; ++i) mixedBlocks.push_back(static_cast<uint8_t>(nextRandom(state) & 0xFFu));
     cases.emplace_back("text, noise and a partial block", mixedBlocks);
+
+    // Noise, text, noise, with edges that do not fall on 16 KB windows: the
+    // smart codec should cut near each change and store the noise parts.
+    std::vector<uint8_t> noiseTextNoise;
+    state = 0x7F4A7C15u;
+    for (size_t i = 0; i < 90001; ++i) noiseTextNoise.push_back(static_cast<uint8_t>(nextRandom(state) & 0xFFu));
+    noiseTextNoise.insert(noiseTextNoise.end(), prose.begin(), prose.end());
+    noiseTextNoise.insert(noiseTextNoise.end(), prose.begin(), prose.end());
+    for (size_t i = 0; i < 50003; ++i) noiseTextNoise.push_back(static_cast<uint8_t>(nextRandom(state) & 0xFFu));
+    cases.emplace_back("noise, text, noise", noiseTextNoise);
 
     return cases;
 }
@@ -338,12 +423,14 @@ int runSelfTest() {
 void printUsage() {
     std::cerr << "usage:\n"
               << "  compression-engine analyze <file>\n"
-              << "  compression-engine compress <huffman|lzw|lz77|hybrid|adaptive> <input> <output>\n"
-              << "  compression-engine decompress <huffman|lzw|lz77|hybrid|adaptive> <input> <output>\n"
+              << "  compression-engine compress <huffman|lzw|lz77|hybrid|adaptive|smart> <input> <output>\n"
+              << "  compression-engine decompress <huffman|lzw|lz77|hybrid|adaptive|smart> <input> <output>\n"
               << "  compression-engine pack <algorithm> <input> <output.clab> [original-name]\n"
               << "  compression-engine unpack <input.clab> <output> [max-bytes]\n"
               << "  compression-engine generate <text|repetitive|random> <bytes> <seed> <output>\n"
               << "  compression-engine trace <huffman|lzw|lz77> <input>\n"
+              << "  compression-engine blockstats <input> <window-bytes>\n"
+              << "  compression-engine segment <input> <split-bytes> [min-part-bytes]\n"
               << "  compression-engine selftest\n"
               << "  compression-engine version\n";
 }
@@ -391,6 +478,14 @@ int main(int argc, char** argv) {
         if (command == "trace" && argc == 4) {
             std::cout << clab::traceAlgorithm(argv[2], readFile(argv[3])) << std::endl;
             return 0;
+        }
+        if (command == "blockstats" && argc == 4) {
+            return runBlockStats(argv[2], static_cast<size_t>(parseCount(argv[3], "window-bytes")));
+        }
+        if (command == "segment" && (argc == 4 || argc == 5)) {
+            const size_t minPart = argc == 5 ? static_cast<size_t>(parseCount(argv[4], "min-part-bytes"))
+                                             : clab::kDefaultMinPartBytes;
+            return runSegment(argv[2], static_cast<double>(parseCount(argv[3], "split-bytes")), minPart);
         }
         if (command == "selftest" && argc == 2) {
             return runSelfTest();

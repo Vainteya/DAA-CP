@@ -35,8 +35,8 @@ until `npm run build:engine` has been run.
 
 ## `POST /api/compress`
 
-Compresses an uploaded file with all five methods (the four single methods and the per-block
-adaptive codec) and saves the run.
+Compresses an uploaded file with all six methods (the four single methods, the per-block
+adaptive codec and the smart codec) and saves the run.
 
 Request: `multipart/form-data` with one field, `file`.
 
@@ -115,7 +115,7 @@ Clears the history, and every uploaded file kept with it.
 
   "algorithms": [
     {
-      "id": "huffman",                 // "huffman" | "lzw" | "lz77" | "hybrid" | "adaptive"
+      "id": "huffman",                 // "huffman" | "lzw" | "lz77" | "hybrid" | "adaptive" | "smart"
       "name": "Huffman coding",
       "originalBytes": 160042,
       "compressedBytes": 93693,
@@ -129,6 +129,10 @@ Clears the history, and every uploaded file kept with it.
       "compressRuns": 8,               // timed repetitions averaged
       "decompressRuns": 19,
       "details": { /* codec-specific, see below */ }
+      // "smart" also has "parts": [{ "start", "originalBytes", "compressedBytes", "predicted",
+      //   "method", "bestMethod", "bestBytes", "entropy", "repeatRate", "textShare", "zeroShare",
+      //   "reason" }, ...], one per part; "bestMethod" and "bestBytes" come from compressing the
+      //   part with every method after the timed run, to check the pick
       // "adaptive" also has "blocks": [{ "method", "originalBytes", "compressedBytes" }, ...],
       // one per 64 KB block; "method" is "stored" or one of the four single methods
     }
@@ -149,9 +153,11 @@ Clears the history, and every uploaded file kept with it.
 
   "prediction": {                      // absent on runs from engine 1.1.0 or earlier
     "predicted": "hybrid",             // the guess, made before any method ran
-    "rule": "41.2% of positions start a repeat of 4+ bytes, so ...",
+    "rule": "Trained on 86 files ..., the tree asks no questions: ...",  // the trained tree's reasoning
     "repeatRate": 0.412,
     "entropyBitsPerByte": 4.656,
+    "textShare": 0.97,                 // share of printable text (engine 1.3.0+)
+    "zeroShare": 0,                    // share of zero bytes (engine 1.3.0+)
     "predictMs": 0.84,
     "actualBest": "hybrid",            // smallest of the four single methods, as measured
     "correct": true,
@@ -159,7 +165,9 @@ Clears the history, and every uploaded file kept with it.
     "adaptiveRule": "...",
     "adaptiveHelped": false,           // did adaptive beat the best single method?
     "adaptiveSavingBytes": -312,       // best single size minus adaptive size
-    "adaptiveCorrect": true
+    "adaptiveCorrect": true,
+    "smartHelped": true,               // did smart beat the best single method? (engine 1.3.0+)
+    "smartSavingBytes": 1840           // best single size minus smart size
     // also blocks, blockEntropyMin, blockEntropyMax
   }
 }
@@ -181,6 +189,7 @@ An algorithm that threw carries an `error` string instead of usable numbers, and
 | `lz77` | `tokens`, `matchTokens`, `literalTokens`, `averageMatchLength`, `longestMatch`, `windowBytes` |
 | `hybrid` | `tokens`, `matchTokens`, `literalTokens`, `lz77StageBytes` (what plain LZ77 produced), `literalLengthSymbols`, `distanceSymbols`, `averageTokenBits`, `headerBytes` (the two stored trees) |
 | `adaptive` | `blockBytes`, `blocks`, `storedBlocks`, `huffmanBlocks`, `lzwBlocks`, `lz77Blocks`, `hybridBlocks`, `framingBytes` (prologue plus 5 bytes per block) |
+| `smart` | `windowBytes`, `splitSavingBytes`, `minPartBytes`, `parts`, `compressionsRun` (one per part), `storedParts`, `huffmanParts`, `lzwParts`, `lz77Parts`, `hybridParts`, `framingBytes` (prologue plus 9 bytes per part) |
 
 ---
 

@@ -1,7 +1,7 @@
 // The API contract, as the dashboard sees it. Mirrors server/src/lib/types.ts
 // (see the note at the end of this file); docs/API.md describes every field.
 
-export type AlgorithmId = 'huffman' | 'lzw' | 'lz77' | 'hybrid' | 'adaptive';
+export type AlgorithmId = 'huffman' | 'lzw' | 'lz77' | 'hybrid' | 'adaptive' | 'smart';
 
 /** What the adaptive codec chose for one 64 KB block. */
 export interface AdaptiveBlock {
@@ -9,6 +9,32 @@ export interface AdaptiveBlock {
   originalBytes: number;
   /** The block's payload plus its 5 bytes of framing. */
   compressedBytes: number;
+}
+
+/**
+ * One part of the file as the smart codec cut it, with an after-the-fact
+ * check: the part was also compressed with every method (outside the timed
+ * work) to see whether the predicted method really was the best.
+ */
+export interface SmartPart {
+  start: number;
+  originalBytes: number;
+  /** The part's payload plus its 9 bytes of framing. */
+  compressedBytes: number;
+  /** What the trained tree picked. */
+  predicted: AdaptiveBlock['method'];
+  /** What was written: the prediction, or "stored" when that was smaller. */
+  method: AdaptiveBlock['method'];
+  /** The smallest of storing and the four methods, found by trying all of them. */
+  bestMethod: AdaptiveBlock['method'];
+  /** That smallest size, with the same 9 bytes of framing. */
+  bestBytes: number;
+  entropy: number;
+  repeatRate: number;
+  textShare: number;
+  zeroShare: number;
+  /** The tree's reasoning, in a sentence. */
+  reason: string;
 }
 
 /** What one codec did with one file. Every number here is measured, not estimated. */
@@ -34,6 +60,8 @@ export interface AlgorithmResult {
   details: Record<string, number>;
   /** Adaptive only: the method chosen for each block, in file order. */
   blocks?: AdaptiveBlock[];
+  /** Smart only: the parts it cut the file into, in file order. */
+  parts?: SmartPart[];
   /** Present only when the codec failed; the other numbers are then meaningless. */
   error?: string;
 }
@@ -62,11 +90,15 @@ export interface FileProfile {
  */
 export interface PredictionCheck {
   predicted: AlgorithmId;
-  /** The rule that fired, as a sentence. */
+  /** The reasoning behind the prediction, as a sentence. */
   rule: string;
   /** Share of bytes covered by repeats found within a 32 KB window, 0-1. */
   repeatRate: number;
   entropyBitsPerByte: number;
+  /** Share of bytes that are printable text, 0-1. Absent before engine 1.3.0. */
+  textShare?: number;
+  /** Share of bytes equal to zero, 0-1. Absent before engine 1.3.0. */
+  zeroShare?: number;
   blocks: number;
   blockEntropyMin: number;
   blockEntropyMax: number;
@@ -81,6 +113,10 @@ export interface PredictionCheck {
   adaptiveCorrect: boolean;
   /** Best single method's size minus the adaptive size: positive when adaptive won. */
   adaptiveSavingBytes: number;
+  /** Whether the smart codec came out smaller than the best single method. Absent before engine 1.3.0. */
+  smartHelped?: boolean;
+  /** Best single method's size minus the smart size: positive when smart won. */
+  smartSavingBytes?: number;
 }
 
 export interface AlgorithmScore {

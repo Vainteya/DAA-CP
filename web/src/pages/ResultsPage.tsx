@@ -13,6 +13,7 @@ import { ByteHistogram } from '../components/ByteHistogram';
 import { DownloadPanel } from '../components/DownloadPanel';
 import { EmptyState, ErrorNotice, LoadingState } from '../components/EmptyState';
 import { AdaptiveBlockMap } from '../components/research/AdaptiveBlockMap';
+import { SmartPartMap } from '../components/research/SmartPartMap';
 import { ContextModelLadder } from '../components/research/ContextModelLadder';
 import { PredictionPanel } from '../components/research/PredictionPanel';
 import { ResultsTable } from '../components/ResultsTable';
@@ -194,6 +195,13 @@ export function ResultsPage() {
         <div className="card">
           <SysMeta section="ADAPTIVE_BLOCKS" code="02B" />
           <AdaptiveBlockMap results={run.algorithms} />
+        </div>
+      ) : null}
+
+      {run.algorithms.some((result) => result.id === 'smart' && result.parts) ? (
+        <div className="card">
+          <SysMeta section="SMART_PARTS" code="02D" />
+          <SmartPartMap results={run.algorithms} />
         </div>
       ) : null}
 

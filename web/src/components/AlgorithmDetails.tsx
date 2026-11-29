@@ -4,8 +4,9 @@
 // whether the file actually repeated itself, Huffman's average code length
 // says how close it got to the entropy floor, and LZW's dictionary resets say
 // whether the file outgrew its 16-bit dictionary, and the hybrid's LZ77 stage
-// size against its final size says how much the Huffman stage added, and the
-// adaptive codec's block counts say which method won where.
+// size against its final size says how much the Huffman stage added, the
+// adaptive codec's block counts say which method won where, and the smart
+// codec's part counts say where the data changed.
 
 import { getAlgorithmColour, inAlgorithmOrder } from '../lib/algorithms';
 import { formatBits, formatBytes, formatDetailValue, humaniseKey } from '../lib/format';
@@ -43,9 +44,19 @@ const ADAPTIVE_COUNTER_NOTES: Record<string, string> = {
   framingBytes: 'The header, plus 5 bytes per block saying which method and how long.',
 };
 
+const SMART_COUNTER_NOTES: Record<string, string> = {
+  windowBytes: 'The file is read in windows of this size when deciding where to cut.',
+  splitSavingBytes: 'A new part starts when a window looks this many bytes better off on its own.',
+  parts: 'One part means the file looked like one kind of data throughout.',
+  compressionsRun: 'One per part. The adaptive codec runs four per 64 KB block.',
+  storedParts: 'Parts the chosen method could not shrink, kept as they are.',
+  framingBytes: 'The header, plus 9 bytes per part saying which method and how long.',
+};
+
 function noteFor(result: AlgorithmResult, key: string): string | undefined {
   if (result.id === 'hybrid') return HYBRID_COUNTER_NOTES[key];
   if (result.id === 'adaptive') return ADAPTIVE_COUNTER_NOTES[key];
+  if (result.id === 'smart') return SMART_COUNTER_NOTES[key];
   return COUNTER_NOTES[key];
 }
 

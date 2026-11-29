@@ -39,7 +39,7 @@ export class EngineMissingError extends Error {
  * over from before a `git pull`, lacks commands this server calls; the server
  * rebuilds stale binaries on start, and /api/health reports a mismatch.
  */
-export const REQUIRED_ENGINE_VERSION = '1.2.0';
+export const REQUIRED_ENGINE_VERSION = '1.3.0';
 
 /** The engine ran but refused its input; `detail` is its own explanation. */
 export class EngineCommandError extends Error {

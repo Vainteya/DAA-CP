@@ -15,6 +15,9 @@
 #include <cstdint>
 #include <vector>
 
+#include "predict.hpp"
+#include "predictor_model.hpp"
+
 namespace clab {
 
 struct HuffmanStats {
@@ -67,6 +70,34 @@ struct AdaptiveStats {
     std::vector<AdaptiveBlock> blockMap;
 };
 
+/** One part of a file as the smart codec cut it, for the part map on the Results page. */
+struct SmartPart {
+    size_t start = 0;
+    size_t originalBytes = 0;
+    size_t compressedBytes = 0;  // Payload plus the part's 9 framing bytes.
+    uint8_t predicted = 0;       // What the trained tree picked (1 Huffman ... 4 LZ77 + Huffman).
+    uint8_t method = 0;          // What was written: the prediction, or 0 when storing was smaller.
+    WindowFeatures features;     // The part's four features, which the tree looked at.
+};
+
+struct SmartStats {
+    size_t windowBytes = 0;
+    double splitSavingBytes = 0.0;
+    size_t minPartBytes = 0;
+    size_t parts = 0;
+    size_t compressionsRun = 0;           // One per part: the predicted method only.
+    std::array<size_t, 5> partsByMethod{};  // Indexed by the method numbers above.
+    size_t framingBytes = 0;              // Prologue plus 9 bytes per part.
+    std::vector<SmartPart> partMap;
+};
+
+// The smart codec looks at the file in windows of this size when deciding
+// where to cut, and starts a new part where giving a window its own byte
+// statistics is estimated to save at least the trained number of bytes.
+constexpr size_t kSmartWindowBytes = 16 * 1024;
+constexpr double kDefaultSplitSavingBytes = kTrainedSplitSavingBytes;
+constexpr size_t kDefaultMinPartBytes = kTrainedMinPartBytes;
+
 /** One LZ77 token as it appears in an LZ77 stream: a literal when `length` is 0. */
 struct Lz77Token {
     uint16_t distance = 0;
@@ -97,6 +128,18 @@ std::vector<uint8_t> hybridDecompress(const std::vector<uint8_t>& input);
 // smallest, or stored as it is when none of them shrinks it.
 std::vector<uint8_t> adaptiveCompress(const std::vector<uint8_t>& input, AdaptiveStats* stats = nullptr);
 std::vector<uint8_t> adaptiveDecompress(const std::vector<uint8_t>& input);
+
+// Cuts the file where its byte statistics change and compresses each part with
+// only the method the trained predictor picks for it; see smart.cpp.
+std::vector<uint8_t> smartCompress(const std::vector<uint8_t>& input, SmartStats* stats = nullptr,
+                                   double splitSavingBytes = kDefaultSplitSavingBytes,
+                                   size_t minPartBytes = kDefaultMinPartBytes);
+std::vector<uint8_t> smartDecompress(const std::vector<uint8_t>& input);
+
+// Where the smart codec would cut, and what it would predict for each part,
+// without compressing anything.
+std::vector<SmartPart> planSmartParts(const std::vector<uint8_t>& input, double splitSavingBytes,
+                                      size_t minPartBytes);
 
 /** "stored", "huffman", "lzw", "lz77" or "hybrid", for a block method number. */
 const char* adaptiveBlockMethodId(uint8_t method);

@@ -34,8 +34,9 @@ export function PredictionPanel({
       <div className="card__header" style={{ marginBottom: 0 }}>
         <h2>Could the winner be predicted?</h2>
         <p className="card__note">
-          Before running any method, the engine looked at the file once and guessed which single
-          method would make it smallest. Then every method ran, and the guess was checked.
+          Before running any method, the engine looked at the file once and asked a small model,
+          trained on public test files, which single method would make it smallest. Then every
+          method ran, and the guess was checked.
         </p>
       </div>
 
@@ -85,6 +86,18 @@ export function PredictionPanel({
               <th scope="row">Entropy of the whole file</th>
               <td className="numeric">{formatBits(prediction.entropyBitsPerByte)} per byte</td>
             </tr>
+            {prediction.textShare !== undefined ? (
+              <tr>
+                <th scope="row">Share of the file that is plain text</th>
+                <td className="numeric">{formatPercent(prediction.textShare * 100)}</td>
+              </tr>
+            ) : null}
+            {prediction.zeroShare !== undefined ? (
+              <tr>
+                <th scope="row">Share of the file that is zero bytes</th>
+                <td className="numeric">{formatPercent(prediction.zeroShare * 100)}</td>
+              </tr>
+            ) : null}
             <tr>
               <th scope="row">Entropy of the most and least predictable 64 KB block</th>
               <td className="numeric">

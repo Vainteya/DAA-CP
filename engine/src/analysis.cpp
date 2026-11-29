@@ -7,6 +7,7 @@
 
 #include "codecs.hpp"
 #include "json_writer.hpp"
+#include "predict.hpp"
 
 namespace clab {
 namespace {
@@ -128,6 +129,62 @@ std::string adaptiveBlocks(const AdaptiveStats& stats) {
     return json.str();
 }
 
+std::string smartDetails(const SmartStats& stats) {
+    JsonWriter json;
+    json.beginObject();
+    json.field("windowBytes", static_cast<unsigned long long>(stats.windowBytes));
+    json.field("splitSavingBytes", stats.splitSavingBytes);
+    json.field("minPartBytes", static_cast<unsigned long long>(stats.minPartBytes));
+    json.field("parts", static_cast<unsigned long long>(stats.parts));
+    json.field("compressionsRun", static_cast<unsigned long long>(stats.compressionsRun));
+    json.field("storedParts", static_cast<unsigned long long>(stats.partsByMethod[0]));
+    json.field("huffmanParts", static_cast<unsigned long long>(stats.partsByMethod[1]));
+    json.field("lzwParts", static_cast<unsigned long long>(stats.partsByMethod[2]));
+    json.field("lz77Parts", static_cast<unsigned long long>(stats.partsByMethod[3]));
+    json.field("hybridParts", static_cast<unsigned long long>(stats.partsByMethod[4]));
+    json.field("framingBytes", static_cast<unsigned long long>(stats.framingBytes));
+    json.endObject();
+    return json.str();
+}
+
+// The smart codec's parts, each with an after-the-fact check: the part is
+// compressed with all four methods (outside the timed work) to see whether the
+// predicted method really was the best one, and how many bytes it lost if not.
+std::string smartParts(const std::vector<uint8_t>& input, const SmartStats& stats) {
+    JsonWriter json;
+    json.beginArray();
+    for (const SmartPart& part : stats.partMap) {
+        const std::vector<uint8_t> bytes(input.begin() + static_cast<std::ptrdiff_t>(part.start),
+                                         input.begin() + static_cast<std::ptrdiff_t>(part.start + part.originalBytes));
+        uint8_t bestMethod = 0;
+        size_t bestBytes = bytes.size();
+        const size_t sizes[] = {bytes.size(), huffmanCompress(bytes).size(), lzwCompress(bytes).size(),
+                                lz77Compress(bytes).size(), hybridCompress(bytes).size()};
+        for (uint8_t method = 1; method <= 4; ++method) {
+            if (sizes[method] < bestBytes) {
+                bestBytes = sizes[method];
+                bestMethod = method;
+            }
+        }
+        json.beginObject();
+        json.field("start", static_cast<unsigned long long>(part.start));
+        json.field("originalBytes", static_cast<unsigned long long>(part.originalBytes));
+        json.field("compressedBytes", static_cast<unsigned long long>(part.compressedBytes));
+        json.field("predicted", std::string(adaptiveBlockMethodId(part.predicted)));
+        json.field("method", std::string(adaptiveBlockMethodId(part.method)));
+        json.field("bestMethod", std::string(adaptiveBlockMethodId(bestMethod)));
+        json.field("bestBytes", static_cast<unsigned long long>(bestBytes + 9));
+        json.field("entropy", part.features.entropy);
+        json.field("repeatRate", part.features.repeatRate);
+        json.field("textShare", part.features.textShare);
+        json.field("zeroShare", part.features.zeroShare);
+        json.field("reason", explainWindowMethod(part.features));
+        json.endObject();
+    }
+    json.endArray();
+    return json.str();
+}
+
 // Size of the file under an adaptive order-`order` context model: the bits
 // an arithmetic coder would spend if it predicted each byte from the `order`
 // bytes before it, using only what it had seen so far. Probabilities use the
@@ -163,7 +220,7 @@ size_t contextModelBytes(const std::vector<uint8_t>& input, unsigned order) {
 }  // namespace
 
 const std::vector<std::string>& algorithmIds() {
-    static const std::vector<std::string> ids = {"huffman", "lzw", "lz77", "hybrid", "adaptive"};
+    static const std::vector<std::string> ids = {"huffman", "lzw", "lz77", "hybrid", "adaptive", "smart"};
     return ids;
 }
 
@@ -230,6 +287,13 @@ AlgorithmMeasurement measureAlgorithm(const std::string& id, const std::vector<u
             measurement.detailsJson = adaptiveDetails(stats);
             measurement.blocksJson = adaptiveBlocks(stats);
             compressTiming = timeRepeatedly([&] { adaptiveCompress(input, nullptr); });
+        } else if (id == "smart") {
+            measurement.name = "Smart";
+            SmartStats stats;
+            compressed = smartCompress(input, &stats);
+            measurement.detailsJson = smartDetails(stats);
+            measurement.partsJson = smartParts(input, stats);
+            compressTiming = timeRepeatedly([&] { smartCompress(input, nullptr); });
         } else {
             throw std::runtime_error("unknown algorithm id: " + id);
         }
@@ -248,9 +312,12 @@ AlgorithmMeasurement measureAlgorithm(const std::string& id, const std::vector<u
         } else if (id == "hybrid") {
             restored = hybridDecompress(compressed);
             decompressTiming = timeRepeatedly([&] { hybridDecompress(compressed); });
-        } else {
+        } else if (id == "adaptive") {
             restored = adaptiveDecompress(compressed);
             decompressTiming = timeRepeatedly([&] { adaptiveDecompress(compressed); });
+        } else {
+            restored = smartDecompress(compressed);
+            decompressTiming = timeRepeatedly([&] { smartDecompress(compressed); });
         }
 
         measurement.compressedBytes = compressed.size();

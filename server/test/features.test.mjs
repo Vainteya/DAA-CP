@@ -17,7 +17,7 @@ process.env.DATA_DIR = temporaryDataDirectory;
 
 const { createApp } = await import('../dist/app.js');
 
-const METHODS = ['huffman', 'lzw', 'lz77', 'hybrid', 'adaptive'];
+const METHODS = ['huffman', 'lzw', 'lz77', 'hybrid', 'adaptive', 'smart'];
 const SINGLE_METHODS = ['huffman', 'lzw', 'lz77', 'hybrid'];
 const SAMPLES = ['text', 'repetitive', 'random', 'compressed', 'mixed'];
 
@@ -171,7 +171,7 @@ describe('built-in samples', () => {
       assert.equal(response.status, 201);
       assert.equal(run.source.kind, 'sample');
       assert.equal(run.source.sampleId, id);
-      assert.equal(run.algorithms.length, 5);
+      assert.equal(run.algorithms.length, METHODS.length);
       for (const result of run.algorithms) {
         assert.equal(result.lossless, true, `${result.id} must round-trip ${id}`);
         assert.equal(result.originalBytes, run.file.bytes);
@@ -246,7 +246,7 @@ describe('research features', () => {
     const run = (await json('/api/samples/text/compress', { method: 'POST' })).body;
     const prediction = run.prediction;
     assert.ok(prediction, 'a run should carry its prediction');
-    assert.ok(['huffman', 'hybrid'].includes(prediction.predicted));
+    assert.ok(SINGLE_METHODS.includes(prediction.predicted));
     assert.ok(prediction.rule.length > 20);
     assert.ok(prediction.predictMs > 0);
     assert.ok(prediction.repeatRate >= 0 && prediction.repeatRate <= 1);
@@ -254,14 +254,67 @@ describe('research features', () => {
     assert.equal(prediction.correct, prediction.predicted === bestSingle(run));
     assert.equal(prediction.adaptiveSavingBytes, sizeOf(run, bestSingle(run)) - sizeOf(run, 'adaptive'));
     assert.equal(prediction.adaptiveHelped, prediction.adaptiveSavingBytes > 0);
+    assert.equal(prediction.smartSavingBytes, sizeOf(run, bestSingle(run)) - sizeOf(run, 'smart'));
+    assert.equal(prediction.smartHelped, prediction.smartSavingBytes > 0);
+    assert.ok(prediction.textShare > 0.9, 'the text sample is mostly printable text');
   });
 
-  test('random bytes are predicted as Huffman, and the mixed file as needing a per-block choice', async () => {
+  test('the facts behind a prediction describe the bytes: random has no repeats, the mixed file varies', async () => {
     const random = (await json('/api/samples/random/compress', { method: 'POST' })).body;
-    assert.equal(random.prediction.predicted, 'huffman');
     assert.ok(random.prediction.repeatRate < 0.01);
+    assert.ok(random.prediction.entropyBitsPerByte > 7.99);
     const mixed = (await json('/api/samples/mixed/compress', { method: 'POST' })).body;
     assert.equal(mixed.prediction.adaptiveExpectedToHelp, true);
+  });
+
+  test('smart cuts the mixed sample where its kind of data changes, and beats every single method', async () => {
+    const run = (await json('/api/samples/mixed/compress', { method: 'POST' })).body;
+    const smart = run.algorithms.find((result) => result.id === 'smart');
+    assert.ok(smart.lossless);
+    assert.ok(
+      smart.compressedBytes < sizeOf(run, bestSingle(run)),
+      `smart (${smart.compressedBytes}) should beat ${bestSingle(run)} (${sizeOf(run, bestSingle(run))})`,
+    );
+
+    // The parts account for every byte in and out: parts plus the 12-byte header.
+    const parts = smart.parts;
+    assert.equal(parts.length, smart.details.parts);
+    assert.ok(parts.length >= 2, 'four kinds of data should not stay in one part');
+    assert.equal(parts.reduce((sum, part) => sum + part.originalBytes, 0), run.file.bytes);
+    assert.equal(parts.reduce((sum, part) => sum + part.compressedBytes, 0) + 12, smart.compressedBytes);
+    // Each part follows the one before it.
+    parts.forEach((part, index) => {
+      if (index > 0) assert.equal(part.start, parts[index - 1].start + parts[index - 1].originalBytes);
+    });
+    assert.ok(parts.some((part) => part.method === 'stored'), 'the random part should be stored');
+
+    // One compression per part, and every pick is checked against all four afterwards.
+    assert.equal(smart.details.compressionsRun, parts.length);
+    for (const part of parts) {
+      assert.ok(part.bestBytes <= part.compressedBytes, 'the best of all methods cannot be larger than the pick');
+      assert.ok(part.reason.length > 20);
+    }
+  });
+
+  test('smart keeps a file that is one kind of data in one part, so it does not lose like fixed blocks', async () => {
+    for (const sample of ['text', 'repetitive']) {
+      const run = (await json(`/api/samples/${sample}/compress`, { method: 'POST' })).body;
+      const smart = run.algorithms.find((result) => result.id === 'smart');
+      assert.equal(smart.details.parts, 1, `${sample} should stay one part`);
+      // One part with the best method, plus 21 bytes of framing at most.
+      assert.ok(
+        smart.compressedBytes <= sizeOf(run, bestSingle(run)) + 21,
+        `${sample}: smart ${smart.compressedBytes} against ${bestSingle(run)} ${sizeOf(run, bestSingle(run))}`,
+      );
+    }
+  });
+
+  test('smart runs fewer compressions than adaptive, and is faster on the mixed sample', async () => {
+    const run = (await json('/api/samples/mixed/compress', { method: 'POST' })).body;
+    const smart = run.algorithms.find((result) => result.id === 'smart');
+    const adaptive = run.algorithms.find((result) => result.id === 'adaptive');
+    assert.ok(smart.details.compressionsRun < 4 * adaptive.details.blocks);
+    assert.ok(smart.compressMs < adaptive.compressMs, `smart ${smart.compressMs} ms, adaptive ${adaptive.compressMs} ms`);
   });
 
   test('context-model sizes are reachable sizes, not figures below what random data allows', async () => {

@@ -26,6 +26,7 @@ const TAGS: Record<string, string> = {
   lz77: 'LZ77   ',
   hybrid: 'LZ77+HF',
   adaptive: 'ADAPTIV',
+  smart: 'SMART  ',
 };
 
 export function runLogLines(run: CompressionRun): TerminalLine[] {
@@ -73,6 +74,13 @@ export function runLogLines(run: CompressionRun): TerminalLine[] {
       text: `  adaptive ${prediction.adaptiveHelped ? 'beat' : 'did not beat'} ${getAlgorithmName(prediction.actualBest)} (${prediction.adaptiveSavingBytes >= 0 ? formatNumber(prediction.adaptiveSavingBytes) + ' bytes smaller' : formatNumber(-prediction.adaptiveSavingBytes) + ' bytes larger'})`,
       tone: prediction.adaptiveHelped ? 'ok' : 'dim',
     });
+    if (prediction.smartSavingBytes !== undefined) {
+      const smart = run.algorithms.find((result) => result.id === 'smart');
+      lines.push({
+        text: `  smart    ${prediction.smartHelped ? 'beat' : 'did not beat'} ${getAlgorithmName(prediction.actualBest)} (${prediction.smartSavingBytes >= 0 ? formatNumber(prediction.smartSavingBytes) + ' bytes smaller' : formatNumber(-prediction.smartSavingBytes) + ' bytes larger'}) in ${formatNumber(smart?.details.parts ?? 0)} part(s)`,
+        tone: prediction.smartHelped ? 'ok' : 'dim',
+      });
+    }
   }
   lines.push({ text: `$ engine ${run.engineVersion} · done`, tone: 'command' });
   return lines;

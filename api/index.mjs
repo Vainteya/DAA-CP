@@ -7,9 +7,9 @@
 // during the Vercel build and bundled with this function) on the real bytes.
 //
 // Two settings differ from running on your own computer:
-//   - Only /tmp is writable on Vercel, so the history lives there. It is
-//     temporary: it is kept while a function instance stays warm and starts
-//     empty again after that.
+//   - The history is kept in the project's Vercel Blob store (see
+//     server/src/lib/blob-store.ts). Without one, it falls back to /tmp,
+//     which is temporary.
 //   - Vercel refuses request bodies over 4.5 MB, so uploads are capped at 4 MB
 //     and the upload page says so before a file is chosen.
 

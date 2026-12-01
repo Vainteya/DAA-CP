@@ -179,10 +179,6 @@ function compilerArguments(compiler) {
   // not be found at run time, or a different program's copy of them may be
   // found first. Linking them in makes the .exe self-contained.
   if (isWindows && compiler === 'g++') args.unshift('-static');
-  // On Vercel the engine is built in one machine image and run in another
-  // (the function runtime), which need not ship the same C++ runtime library.
-  // Linking it in removes that dependency. Elsewhere the default is kept.
-  if (process.env.VERCEL && !isWindows) args.unshift('-static-libstdc++', '-static-libgcc');
   return args;
 }
 
